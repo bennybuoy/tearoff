@@ -123,7 +123,32 @@ def top_chrome_pad(sheet) -> int:
 
 def draw_text(sheet, x, y, t, font, fill=0, anchor="la") -> bool:
     """Custom text hook for retro themes. Returns True if handled."""
-    if sheet.theme != "typewriter" or not t:
+    if not t:
+        return False
+
+    if sheet.theme == "dotmatrix":
+        import dotmatrix_font as _dm
+        text = str(t)
+        if not _dm.can_render(text):
+            return False
+        size = getattr(font, "size", 18)
+        try:
+            target_w = font.getlength(text)
+        except Exception:
+            target_w = 0.0
+        _dm.draw_dotmatrix_text(
+            sheet.d,
+            float(x),
+            float(y),
+            text,
+            size,
+            target_w,
+            fill=fill,
+            anchor=anchor,
+        )
+        return True
+
+    if sheet.theme != "typewriter":
         return False
 
     # Subtle mechanical carriage baseline jitter per character (+ double-strike
@@ -342,48 +367,33 @@ def draw_section(sheet, label: str) -> bool:
 
 
 def _finish_dotmatrix(sheet, img: Image.Image) -> Image.Image:
-    """Apply 9-pin impact texture, greenbar zebra bands, and optional tractor-feed holes."""
+    """Apply clean greenbar band hairlines and optional tractor-feed sprocket holes.
+
+    Text is already rendered natively via the 5x7 9-pin impact bitmap font in
+    ``dotmatrix_font.py``, so background chrome stays ultra-clean and lets every
+    individual impact dot pop sharply on 203-dpi thermal paper.
+    """
     w, h = img.size
     pad_bot = sheet.s(14)
     out = Image.new("L", (w, h + pad_bot), 255)
     out.paste(img, (0, 0))
     W, H = out.size
-    pix = out.load()
 
     tractor = _dotmatrix_tractor_enabled()
     perf_l = sheet.s(38) if tractor else sheet.s(6)
     perf_r = W - sheet.s(38) if tractor else W - sheet.s(6)
 
-    # 1. Authentic 9-pin impact head texture inside thick ink + faint greenbar bands
-    # Only punch a 1px pin-gap where neighbors are also ink so thin text never breaks!
-    src = out.copy().load()
-    band_h = max(24, sheet.s(44))
-    x_start = perf_l + 3 if tractor else 2
-    x_end = perf_r - 3 if tractor else W - 2
-    for y in range(1, H - 1):
-        in_greenbar = ((y // band_h) % 2) == 1
-        row_gap = (y % 3) == 2
-        for x in range(x_start, x_end):
-            if src[x, y] < 150:
-                # Inside solid ink: create 9-pin dot-matrix pin separation
-                if row_gap and src[x, y - 1] < 150 and src[x, y + 1] < 150:
-                    pix[x, y] = 255
-                elif (x % 3) == 2 and src[x - 1, y] < 150 and src[x + 1, y] < 150:
-                    if src[x, y - 1] < 150 and src[x, y + 1] < 150:
-                        pix[x, y] = 255
-            elif in_greenbar and (y % 4) == 0 and (x % 7) == 0 and perf_l <= x <= perf_r:
-                # Ultra-faint greenbar paper tint only in clear whitespace
-                if (
-                    src[x - 1, y] >= 150
-                    and src[x + 1, y] >= 150
-                    and src[x, y - 1] >= 150
-                    and src[x, y + 1] >= 150
-                ):
-                    pix[x, y] = 0
+    # Subtle greenbar paper hairline ticks along left/right edges (clean — never
+    # muddies the discrete 5x7 dot-matrix letters)
+    d = ImageDraw.Draw(out)
+    band_h = max(36, sheet.s(56))
+    for y in range(band_h, H - sheet.s(8), band_h):
+        # Tiny greenbar registration ticks on both margins
+        d.line([perf_l, y, perf_l + sheet.s(8), y], fill=0, width=1)
+        d.line([perf_r - sheet.s(8), y, perf_r, y], fill=0, width=1)
 
-    # 2. Optional tractor-feed perforation dashes + punched sprocket holes on BOTH sides
+    # Optional tractor-feed perforation dashes + punched sprocket holes on BOTH sides
     if tractor:
-        d = ImageDraw.Draw(out)
         dash, gap = sheet.s(6), sheet.s(5)
         for y in range(0, H, dash + gap):
             d.rectangle([perf_l, y, perf_l + 1, min(H - 1, y + dash)], fill=0)

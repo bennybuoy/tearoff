@@ -182,7 +182,7 @@ class Sheet:
         w = sum(font.getlength(c) + tr for c in t) - tr
         cx = x if anchor == "l" else x - w / 2 if anchor == "m" else x - w
         for c in t:
-            self.d.text((cx, y), c, font=font, fill=fill)
+            self.text(cx, y, c, font, fill=fill, anchor="la")
             cx += font.getlength(c) + tr
         return w
 

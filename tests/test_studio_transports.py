@@ -142,15 +142,21 @@ class TestTransports:
         with pytest.raises(ValueError, match="multiple of 8"):
             transports.encode_escpos(Image.new("1", (575, 10), 255))
 
-        # Multi-band image (200 rows -> 3 bands: 96, 96, 8)
+        # Multi-band image (200 rows -> 3 bands: 96, 96, 8) without whitespace skip
         img = Image.new("1", (64, 200), 255)
         img.putpixel((0, 0), 0)  # MSB of first byte should become 0x80
-        raw = transports.encode_escpos(img, feed=4, cut=True)
-        assert raw.startswith(transports.ESC_INIT)
-        assert raw.count(transports.GS_RASTER) == 3
-        assert raw.endswith(transports.ESC_FEED + bytes([4]) + transports.GS_CUT)
+        raw_full = transports.encode_escpos(img, feed=4, cut=True, skip_whitespace=False)
+        assert raw_full.startswith(transports.ESC_INIT)
+        assert raw_full.count(transports.GS_RASTER) == 3
+        assert raw_full.endswith(transports.ESC_FEED + bytes([4]) + transports.GS_CUT)
         # First raster byte after ESC_INIT (2) + GS_RASTER (4) + xL xH yL yH (4) = offset 10
-        assert raw[10] == 0x80
+        assert raw_full[10] == 0x80
+
+        # Default skip_whitespace=True collapses trailing 199 blank rows into ESC J 199
+        raw_fast = transports.encode_escpos(img, feed=4, cut=True)
+        assert raw_fast.count(transports.GS_RASTER) == 1
+        assert transports.ESC_FEED_DOTS + bytes([199]) in raw_fast
+        assert len(raw_fast) < len(raw_full) // 5
 
         raw_nocut = transports.encode_escpos(img, feed=2, cut=False)
         assert raw_nocut.endswith(transports.ESC_FEED + bytes([2]))

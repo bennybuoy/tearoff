@@ -492,10 +492,10 @@ A bold label for a box, jar, shelf or lab bottle. Print a batch with cuts betwee
 
 ### `photo`
 
-Any picture file, dithered to black dots: a photo, a kid's drawing, a diagram. dither atkinson|bayer|floyd|threshold (default atkinson). rotate true turns a wide picture to run down the strip.
+Any picture file, darkroom-graded and dithered to black dots: a photo, a kid's drawing, a diagram. dither atkinson|bluenoise|engraving|halftone|bayer|bayer8|floyd|threshold (default atkinson). thermal_grade true applies dot-gain gamma + CLAHE + sharpening. rotate true turns a wide picture to run down the strip.
 
 ```json
-{"type": "photo", "path": "~/Pictures/example.jpg", "caption": "", "rotate": false, "contrast": 1.2, "dither": "atkinson"}
+{"type": "photo", "path": "~/Pictures/example.jpg", "caption": "", "rotate": false, "contrast": 1.15, "dither": "atkinson", "thermal_grade": true}
 ```
 
 ### `banner`
@@ -520,6 +520,22 @@ Three patterned paper-chain links per piece: cut along the two dotted lines, loo
 
 ```json
 {"type": "paper_chain", "length_mm": 110, "seed": 1}
+```
+
+### `star_chart`
+
+Live night-sky planisphere for your lat/lon and date/time: 213 real J2000 stars, 26 constellations, Milky Way, ecliptic, and moon phase.
+
+```json
+{"type": "star_chart", "lat": -32.7, "lon": 151.45, "place": "LOCHINVAR", "when": "2026-11-29T21:00:00+11:00"}
+```
+
+### `sundial`
+
+True latitude-calibrated foldable horizontal paper sundial with cut-out gnomon triangle angled to |lat| and fold instructions.
+
+```json
+{"type": "sundial", "lat": -32.7, "place": "LOCHINVAR"}
 ```
 
 ## special

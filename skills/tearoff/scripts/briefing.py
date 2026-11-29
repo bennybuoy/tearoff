@@ -842,8 +842,14 @@ def run(jobs, a, stem):
         guard.record(jobs, target=PRINTER[0])
         parsed = _transports.parse_printer_target(PRINTER[0], default_port=PRINTER[1])
         if parsed["scheme"] == "tcp":
-            time.sleep(8 + sum(im.size[1] for im in jobs) / 400)
-        print(status())
+            time.sleep(2.0 + sum(im.size[1] for im in jobs) / 900)
+            st = status()
+            if "UNREACHABLE" in st:
+                time.sleep(3.0)
+                st = status()
+            print(st)
+        else:
+            print(status())
 
 
 def cli():

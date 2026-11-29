@@ -74,8 +74,11 @@ p = sub.add_parser("week"); p.add_argument("start"); p.add_argument("--habits", 
 p = sub.add_parser("maze"); p.add_argument("--size", type=int, default=16); p.add_argument("--seed", type=int)
 p = sub.add_parser("wordsearch"); p.add_argument("title"); p.add_argument("words", nargs="+")
 p.add_argument("--size", type=int, default=13); p.add_argument("--seed", type=int); p.add_argument("--backwards", action="store_true")
-p = sub.add_parser("art"); p.add_argument("style", choices=["phyllotaxis", "flow", "contours", "ridges", "mandala", "truchet", "fern", "life"])
+p = sub.add_parser("art"); p.add_argument("style", choices=["phyllotaxis", "flow", "contours", "ridges", "mandala", "truchet", "fern", "life", "clifford", "dejong"])
 p.add_argument("--seed", type=int); p.add_argument("--caption")
+p = sub.add_parser("sky"); p.add_argument("--lat", type=float); p.add_argument("--lon", type=float)
+p.add_argument("--place"); p.add_argument("--when")
+p = sub.add_parser("sundial"); p.add_argument("--lat", type=float); p.add_argument("--place")
 p = sub.add_parser("cards"); p.add_argument("titles", nargs="+")
 p.add_argument("--priority", default="MEDIUM"); p.add_argument("--owner", default="")
 p.add_argument("--tag", action="append", default=[]); p.add_argument("--prefix", default="TASK")
@@ -88,8 +91,9 @@ p.add_argument("--expires")
 p = sub.add_parser("qr"); p.add_argument("data"); p.add_argument("--caption")
 p = sub.add_parser("games"); p.add_argument("kind", choices=["noughts", "dots"])
 p = sub.add_parser("photo"); p.add_argument("path"); p.add_argument("--caption", default="")
-p.add_argument("--rotate", action="store_true"); p.add_argument("--contrast", type=float, default=1.2)
-p.add_argument("--dither", default="atkinson", choices=["atkinson", "bayer", "floyd", "threshold"])
+p.add_argument("--rotate", action="store_true"); p.add_argument("--contrast", type=float, default=1.15)
+p.add_argument("--dither", default="atkinson", choices=["atkinson", "bluenoise", "engraving", "halftone", "bayer", "bayer8", "floyd", "threshold"])
+p.add_argument("--no-thermal-grade", action="store_true")
 p = sub.add_parser("banner"); p.add_argument("text")
 p = sub.add_parser("ruler"); p.add_argument("mm", type=int, nargs="?", default=150)
 p = sub.add_parser("labels"); p.add_argument("texts", nargs="+"); p.add_argument("--sub", default="")
@@ -177,7 +181,13 @@ elif a.cmd == "games":
     W = [{"type": "games", "kind": a.kind}]
 elif a.cmd == "photo":
     W = [{"type": "photo", "path": a.path, "caption": a.caption, "rotate": a.rotate,
-          "contrast": a.contrast, "dither": a.dither}]
+          "contrast": a.contrast, "dither": a.dither,
+          "thermal_grade": not a.no_thermal_grade}]
+elif a.cmd == "sky":
+    W = [{"type": "star_chart", "lat": a.lat, "lon": a.lon,
+          "place": a.place, "when": a.when}]
+elif a.cmd == "sundial":
+    W = [{"type": "sundial", "lat": a.lat, "place": a.place}]
 elif a.cmd == "banner":
     W = [{"type": "banner", "text": a.text.upper()}]
 elif a.cmd == "ruler":

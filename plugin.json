@@ -1,7 +1,7 @@
 {
   "name": "tearoff",
   "displayName": "Tearoff (Thermal Receipt Printer)",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Design, preview, lint, and print editorial strips, Markdown docs, git receipts, QR codes, Atkinson-dithered photos, and generative art on ESC/POS thermal receipt printers.",
   "author": "tearoff contributors",
   "homepage": "https://github.com/bennybuoy/tearoff",

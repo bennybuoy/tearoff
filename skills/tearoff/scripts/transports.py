@@ -17,6 +17,7 @@ from urllib.parse import unquote, urlsplit
 ESC_INIT = bytes([0x1B, 0x40])            # ESC @     reset
 GS_RASTER = bytes([0x1D, 0x76, 0x30, 0])  # GS v 0    print raster bit image
 ESC_FEED = bytes([0x1B, 0x64])            # ESC d n   feed n lines
+ESC_FEED_DOTS = bytes([0x1B, 0x4A])       # ESC J n   feed n dot rows (max 255)
 GS_CUT = bytes([0x1D, 0x56, 0x42, 0])     # GS V B 0  feed and partial cut
 DLE_EOT = bytes([0x10, 0x04])             # DLE EOT n real-time status
 
@@ -139,8 +140,19 @@ def _sanitize_raster_dle(raw: bytes) -> bytes:
     return bytes(buf)
 
 
-def encode_escpos(img, feed: int = 5, cut: bool = True) -> bytes:
+def encode_escpos(
+    img,
+    feed: int = 5,
+    cut: bool = True,
+    *,
+    skip_whitespace: bool = True,
+    min_skip_rows: int = 24,
+) -> bytes:
     """Encode a Pillow image as ESC/POS ``GS v 0`` raster bytes + feed + optional cut.
+
+    When ``skip_whitespace`` is True (default), contiguous runs of at least
+    ``min_skip_rows`` all-white rows are replaced with compact 3-byte ``ESC J n``
+    dot-feeds instead of kilobytes of zero raster bytes.
 
     Raises ``ValueError`` if ``img.size[0] % 8 != 0``.
     """
@@ -154,15 +166,64 @@ def encode_escpos(img, feed: int = 5, cut: bool = True) -> bytes:
     rowbytes = w // 8
     out = bytearray(ESC_INIT)
     band = 96
-    for y in range(0, h, band):
-        rows = min(band, h - y)
-        out += GS_RASTER + bytes([
-            rowbytes % 256,
-            rowbytes // 256,
-            rows % 256,
-            rows // 256,
-        ])
-        out += raw[y * rowbytes : (y + rows) * rowbytes]
+
+    def _emit_raster_span(y0: int, y1: int) -> None:
+        for y in range(y0, y1, band):
+            rows = min(band, y1 - y)
+            out.extend(GS_RASTER)
+            out.extend(bytes([
+                rowbytes % 256,
+                rowbytes // 256,
+                rows % 256,
+                rows // 256,
+            ]))
+            out.extend(raw[y * rowbytes : (y + rows) * rowbytes])
+
+    def _emit_white_skip(nrows: int) -> None:
+        rem = nrows
+        while rem > 0:
+            step = min(255, rem)
+            out.extend(ESC_FEED_DOTS)
+            out.append(step)
+            rem -= step
+
+    if not skip_whitespace or min_skip_rows <= 0:
+        _emit_raster_span(0, h)
+    else:
+        blank_row = b"\x00" * rowbytes
+        span_start = None
+        white_start = None
+        for y in range(h):
+            is_blank = raw[y * rowbytes : (y + 1) * rowbytes] == blank_row
+            if is_blank:
+                if white_start is None:
+                    white_start = y
+            else:
+                if white_start is not None:
+                    gap = y - white_start
+                    if gap >= min_skip_rows:
+                        if span_start is not None:
+                            _emit_raster_span(span_start, white_start)
+                            span_start = None
+                        _emit_white_skip(gap)
+                    elif span_start is None:
+                        span_start = white_start
+                    white_start = None
+                if span_start is None:
+                    span_start = y
+        # Flush trailing span / blank tail
+        if white_start is not None:
+            gap = h - white_start
+            if span_start is not None:
+                if gap >= min_skip_rows:
+                    _emit_raster_span(span_start, white_start)
+                    _emit_white_skip(gap)
+                else:
+                    _emit_raster_span(span_start, h)
+            else:
+                _emit_white_skip(gap)
+        elif span_start is not None:
+            _emit_raster_span(span_start, h)
 
     feed_lines = max(0, min(255, int(feed)))
     out += ESC_FEED + bytes([feed_lines])

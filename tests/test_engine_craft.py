@@ -236,10 +236,11 @@ def test_markdown_strip_cli_and_title_override(tmp_path):
 
 def test_register_into_and_exports():
     assert set(widgets_extra.EXTRA_WIDGET_SPECS.keys()) == {
-        "kanban_card", "boarding_pass", "heatmap", "recipe", "git_receipt"
+        "kanban_card", "boarding_pass", "heatmap", "recipe", "git_receipt",
+        "star_chart", "sundial",
     }
     assert set(widgets_extra.EXTRA_ART_STYLES.keys()) == {
-        "truchet", "fern", "life"
+        "truchet", "fern", "life", "clifford", "dejong",
     }
     widgets_extra.register_into(widgets)
     for name in widgets_extra.EXTRA_WIDGET_SPECS:
@@ -257,7 +258,7 @@ def test_register_extra_standalone_decorator():
 
     arts = widgets_extra.register_extra(fake_deco, widgets._fit)
     assert set(captured.keys()) == set(widgets_extra.EXTRA_WIDGET_SPECS.keys())
-    assert set(arts.keys()) == {"truchet", "fern", "life"}
+    assert set(arts.keys()) == {"truchet", "fern", "life", "clifford", "dejong"}
 
 
 @pytest.mark.parametrize("width", [576, 384])

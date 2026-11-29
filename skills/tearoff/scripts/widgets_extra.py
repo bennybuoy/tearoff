@@ -1183,6 +1183,79 @@ def art_life(S, W, M, rnd):
     S.y = int(S.y) + 2 * (box_px + lbl_h + S.s(14)) - S.s(8)
 
 
+def _draw_attractor_frame(S, W, M, rnd, style: str, dither_method: str):
+    import dither as _dither
+    import sky_chart as _sky
+
+    pad = S.s(8)
+    fw = max(64, int(W - 2 * M - 2 * pad))
+    fh = max(64, int(fw * 0.92))
+    seed = rnd.randrange(1, 100000)
+    gray = _sky.render_attractor_grayscale(fw, fh, style=style, seed=seed)
+    bw = _dither.dither_image(gray, method=dither_method, contrast=1.0).convert("L")
+
+    top = int(S.y)
+    box_h = fh + 2 * pad
+    S.ensure(top + box_h + S.s(40))
+    d = S.d
+    d.rectangle([M, top, W - M, top + box_h], outline=0, width=max(2, S.s(2)))
+    d.rectangle(
+        [M + S.s(4), top + S.s(4), W - M - S.s(4), top + box_h - S.s(4)],
+        outline=0,
+        width=1,
+    )
+    S.img.paste(bw, (int(M + pad), int(top + pad)))
+    S.y = top + box_h + S.s(12)
+
+
+def art_clifford(S, W, M, rnd):
+    """Density-mapped Clifford strange attractor dithered with serpentine Atkinson."""
+    _draw_attractor_frame(S, W, M, rnd, "clifford", "atkinson")
+
+
+def art_dejong(S, W, M, rnd):
+    """Density-mapped Peter de Jong attractor dithered with 64x64 blue-noise."""
+    _draw_attractor_frame(S, W, M, rnd, "dejong", "bluenoise")
+
+
+def w_star_chart(S, o, ctx):
+    """Live circular night-sky planisphere for lat/lon and date/time."""
+    import datetime as _dt
+    import briefing as _briefing
+    import sky_chart as _sky
+
+    cfg = getattr(_briefing, "CONFIG", {})
+    lat = float(o["lat"]) if o.get("lat") is not None else float(cfg.get("lat", -33.87))
+    lon = float(o["lon"]) if o.get("lon") is not None else float(cfg.get("lon", 151.21))
+    place = str(o.get("place") or cfg.get("place") or "").strip()
+    when = None
+    if o.get("when"):
+        try:
+            when = _dt.datetime.fromisoformat(str(o["when"]).replace("Z", "+00:00"))
+        except ValueError:
+            when = None
+    chart = _sky.render_star_chart(S.W, lat=lat, lon=lon, place=place, when=when).convert("L")
+    top = int(S.y)
+    S.ensure(top + chart.size[1] + S.s(20))
+    S.img.paste(chart, (0, top))
+    S.y = top + chart.size[1] + S.s(12)
+
+
+def w_sundial(S, o, ctx):
+    """Latitude-calibrated foldable horizontal paper sundial + cut-out gnomon."""
+    import briefing as _briefing
+    import sky_chart as _sky
+
+    cfg = getattr(_briefing, "CONFIG", {})
+    lat = float(o["lat"]) if o.get("lat") is not None else float(cfg.get("lat", -33.87))
+    place = str(o.get("place") or cfg.get("place") or "").strip()
+    dial = _sky.render_sundial(S.W, lat=lat, place=place).convert("L")
+    top = int(S.y)
+    S.ensure(top + dial.size[1] + S.s(20))
+    S.img.paste(dial, (0, top))
+    S.y = top + dial.size[1] + S.s(12)
+
+
 # ───────────────────────────── registry & exports ──────────────────────────
 
 EXTRA_WIDGET_SPECS = {
@@ -1294,12 +1367,36 @@ EXTRA_WIDGET_SPECS = {
             "url": "https://github.com/example/tearoff/commit/a1b2c3d4",
         },
     },
+    "star_chart": {
+        "fn": w_star_chart,
+        "group": "make",
+        "doc": "Live night-sky planisphere for your lat/lon and date/time: 213 real "
+               "J2000 stars, 26 constellations, Milky Way, ecliptic, and moon phase.",
+        "example": {
+            "lat": -32.7,
+            "lon": 151.45,
+            "place": "LOCHINVAR",
+            "when": "2026-11-29T21:00:00+11:00",
+        },
+    },
+    "sundial": {
+        "fn": w_sundial,
+        "group": "make",
+        "doc": "True latitude-calibrated foldable horizontal paper sundial with "
+               "cut-out gnomon triangle angled to |lat| and fold instructions.",
+        "example": {
+            "lat": -32.7,
+            "place": "LOCHINVAR",
+        },
+    },
 }
 
 EXTRA_ART_STYLES = {
     "truchet": art_truchet,
     "fern": art_fern,
     "life": art_life,
+    "clifford": art_clifford,
+    "dejong": art_dejong,
 }
 
 

@@ -1766,8 +1766,9 @@ def w_receipt(S, o, ctx):
     S.y += S.s(58)
     fm = S.f("mono", 20)
     for line in o.get("header", []):
-        S.text(W / 2, S.y, line, fm, anchor="ma")
-        S.y += S.s(28)
+        for wrapped in S.wrap(str(line), fm, W - 2 * M - S.s(12)):
+            S.text(W / 2, S.y, wrapped, fm, anchor="ma")
+            S.y += S.s(28)
 
     def dashes():
         S.y += S.s(8)
@@ -1869,11 +1870,13 @@ def w_label(S, o, ctx):
     S.y = yy + S.s(4)
 
 
-@widget("photo", "make", "Any picture file, dithered to black dots: a photo, "
-        "a kid's drawing, a diagram. dither atkinson|bayer|floyd|threshold "
-        "(default atkinson). rotate true turns a wide picture to run down the strip.",
+@widget("photo", "make", "Any picture file, darkroom-graded and dithered to black dots: "
+        "a photo, a kid's drawing, a diagram. dither atkinson|bluenoise|engraving|halftone|"
+        "bayer|bayer8|floyd|threshold (default atkinson). thermal_grade true applies dot-gain "
+        "gamma + CLAHE + sharpening. rotate true turns a wide picture to run down the strip.",
         {"path": "~/Pictures/example.jpg", "caption": "",
-         "rotate": False, "contrast": 1.2, "dither": "atkinson"})
+         "rotate": False, "contrast": 1.15, "dither": "atkinson",
+         "thermal_grade": True})
 def w_photo(S, o, ctx):
     from PIL import ImageOps
     import dither as _dither
@@ -1886,11 +1889,14 @@ def w_photo(S, o, ctx):
         im = im.rotate(90, expand=True)
     w = W - 2 * M
     im = im.resize((w, max(1, round(im.size[1] * w / im.size[0]))), Image.LANCZOS)
-    im = ImageOps.autocontrast(im, cutoff=1)
+    tgrade = bool(o.get("thermal_grade", True))
+    if not tgrade:
+        im = ImageOps.autocontrast(im, cutoff=1)
     im = _dither.dither_image(
         im,
         method=o.get("dither", "atkinson"),
-        contrast=o.get("contrast", 1.2),
+        contrast=o.get("contrast", 1.15),
+        thermal_grade=tgrade,
     ).convert("L")
     _canvas(S, S.y + im.size[1] + 200)
     S.img.paste(im, (M, int(S.y)))

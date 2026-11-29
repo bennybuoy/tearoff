@@ -348,3 +348,19 @@ def test_briefing_no_hardcoded_set_by_claude():
     src = (SCRIPTS / "briefing.py").read_text(encoding="utf-8")
     assert "SET BY CLAUDE" not in src
     assert "PRINTED BY AN AGENT" in src
+
+
+def test_briefing_run_print_records_guard_via_file_transport(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    out_bin = tmp_path / "out.bin"
+    ledger = tmp_path / "ledger.jsonl"
+    monkeypatch.setenv("TEAROFF_LEDGER", str(ledger))
+    monkeypatch.setattr(briefing, "PRINTER", (f"file://{out_bin}", 9100))
+    img = Image.new("1", (576, 80), 255)
+    args = SimpleNamespace(out=None, preview_dir=None, print=True, force=False)
+    briefing.run([img], args, "test-run")
+    assert out_bin.exists() and out_bin.stat().st_size > 0
+    assert ledger.exists() and ledger.read_text(encoding="utf-8").strip() != ""
+    # Second identical print without --force must be blocked by PrintGuard
+    with pytest.raises(SystemExit, match="NOT PRINTED"):
+        briefing.run([img], args, "test-run")

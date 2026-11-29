@@ -853,7 +853,7 @@ def run(jobs, a, stem):
                              "the user; do not retry in a loop.")
         for im in jobs:
             print("sent", send(im), "bytes")
-        guard.record(jobs, stem=stem)
+        guard.record(jobs, target=PRINTER[0])
         parsed = _transports.parse_printer_target(PRINTER[0], default_port=PRINTER[1])
         if parsed["scheme"] == "tcp":
             time.sleep(8 + sum(im.size[1] for im in jobs) / 400)

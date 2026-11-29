@@ -225,7 +225,7 @@ def query_status(target: str | None, default_port: int = 9100) -> str:
 
 
 DEFAULT_TCP_CHUNK_BYTES = 4096
-DEFAULT_TCP_PACE_MS = 60  # ~68 KB/s (~115 mm/s at 576 dots), avoids ESC/POS bridge FIFO overflow
+DEFAULT_TCP_PACE_MS = 200  # ~20.5 KB/s, keeps FIFO safe on 400+ mm dense raster strips over 115,200-baud bridges
 
 
 def _resolve_pace_ms(pace_ms: int | float | None) -> float:

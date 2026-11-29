@@ -90,7 +90,28 @@ receipt = save(spec([
 ]), "job-receipt")
 
 arts = [save(spec([{"type": "art", "style": s, "seed": 5}]), f"art-{s}")
-        for s in ("flow", "contours", "ridges", "mandala", "phyllotaxis")]
+        for s in ("flow", "contours", "ridges", "mandala", "phyllotaxis",
+                  "truchet", "fern", "life")]
+v02 = save(spec([
+    {"type": "kanban_card", "id": "TO-042", "priority": "HIGH",
+     "title": "Ship tearoff v0.2: Studio, MCP, Atkinson & agy plugin",
+     "items": ["Multi-transport URIs", "Pure-Python QR", "Paper safety guard"],
+     "tags": ["v0.2", "hardware", "mcp"], "owner": "Ben"},
+    {"type": "heatmap", "title": "COMMIT STREAK",
+     "weeks": [[0, 1, 2, 3, 4, 2, 1], [1, 2, 4, 3, 2, 3, 0],
+               [2, 3, 3, 4, 4, 2, 1], [1, 4, 2, 3, 4, 3, 2],
+               [3, 2, 4, 4, 3, 1, 2], [2, 3, 4, 2, 4, 4, 3]],
+     "footer": "6 weeks · 42 commits · 0 roll jams"},
+    {"type": "boarding_pass", "carrier": "TEAROFF EXPRESS",
+     "kind": "BOARDING PASS",
+     "from_code": "SYD", "from_city": "Sydney",
+     "to_code": "NRT", "to_city": "Tokyo",
+     "flight": "TO 204", "passenger": "SAM RIVERA",
+     "cells": [["DATE", "29 NOV"], ["BOARD", "09:15"],
+               ["GATE", "G14"], ["SEAT", "12A"]],
+     "stub_note": "GROUP 1  ·  WINDOW",
+     "qr": "https://github.com/bennybuoy/tearoff"},
+]), "v02-showcase")
 fun = save(spec([
     {"type": "punnett", "p1": "Aa", "p2": "Aa", "solved": True, "title": "MONOHYBRID CROSS"},
     {"type": "maze", "cols": 14, "rows": 14, "seed": 2, "title": "FIND THE WAY OUT"},
@@ -117,5 +138,6 @@ def sheet(images, height, name):
 
 
 sheet([news, gig, week, wx, receipt, fun], 1500, "hero")
-sheet(arts, 640, "art-row")
+sheet(arts[:5], 640, "art-row")
+sheet([arts[5], arts[6], arts[7], v02], 780, "v02-row")
 print(f"{len(os.listdir(OUT))} images written to {OUT}")

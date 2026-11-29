@@ -1,6 +1,10 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
 [project]
 name = "tearoff"
-version = "0.1.0"
+version = "0.2.0"
 description = "Give your AI agent a thermal receipt printer."
 readme = "README.md"
 license = { text = "MIT" }
@@ -12,6 +16,34 @@ dependencies = [
 [project.optional-dependencies]
 art = ["numpy>=1.24"]
 dev = ["pytest>=8.0"]
+
+[project.scripts]
+tearoff = "tearoff:main"
+
+[tool.setuptools]
+package-dir = { "" = "skills/tearoff/scripts" }
+py-modules = [
+    "tearoff",
+    "briefing",
+    "briefing_gig",
+    "widgets",
+    "widgets_extra",
+    "quick",
+    "facts",
+    "week_ahead",
+    "job_receipt",
+    "dither",
+    "markdown_strip",
+    "qr_pure",
+    "transports",
+    "studio",
+    "lint_layout",
+    "receipt_sources",
+    "mcp_server",
+]
+
+[tool.setuptools.package-data]
+"*" = ["prices.json"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

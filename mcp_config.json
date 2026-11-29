@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "tearoff": {
+      "command": "python3",
+      "args": ["skills/tearoff/scripts/mcp_server.py"]
+    }
+  }
+}

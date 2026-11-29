@@ -219,6 +219,15 @@ if __name__ == "__main__":
     ap.add_argument("--session")
     ap.add_argument("--hermes", nargs="?", const="latest", metavar="SESSION_ID",
                     help="receipt for a Hermes Agent session (default: most recent)")
+    ap.add_argument("--codex", nargs="?", const="latest", metavar="SESSION_ID",
+                    help="receipt for a Codex CLI session (default: most recent)")
+    ap.add_argument("--agy", nargs="?", const="latest", metavar="CONVERSATION_ID",
+                    help="receipt for a Google Antigravity session (default: most recent)")
+    ap.add_argument("--git", nargs="?", const=".", metavar="REPO_PATH",
+                    help="receipt for recent git commit(s) (default: current repo)")
+    ap.add_argument("--rev", default="HEAD", help="with --git: git revision")
+    ap.add_argument("--count", type=int, default=1, help="with --git: number of commits")
+    ap.add_argument("--pr-url", help="with --git: optional PR URL to encode as QR")
     ap.add_argument("--since", help="ISO time; only count entries after it")
     ap.add_argument("--title", default="Job complete")
     ap.add_argument("--did", action="append", default=[], help="one thing done (repeat)")
@@ -227,10 +236,48 @@ if __name__ == "__main__":
     ap.add_argument("--store", default=None)
     ap.add_argument("--json", action="store_true")
     ap.add_argument("--width", type=int, default=None)
+    ap.add_argument("--theme", default=None)
     ap.add_argument("--out")
     ap.add_argument("--preview-dir")
     ap.add_argument("--print", action="store_true")
+    ap.add_argument("--force", action="store_true")
     a = ap.parse_args()
+
+    if a.git is not None or a.codex is not None or a.agy is not None:
+        import briefing as N
+        import receipt_sources as RS
+        from widgets import render_spec
+        if a.git is not None:
+            data = RS.git_receipt(repo=a.git, rev=a.rev, count=a.count, pr_url=a.pr_url)
+            if a.json:
+                print(json.dumps(data, indent=2))
+                raise SystemExit
+            spec = RS.build_git_receipt_spec(
+                data,
+                title=None if a.title == "Job complete" else a.title,
+                did=a.did or None,
+                attention=a.attention or None,
+            )
+        elif a.codex is not None:
+            sid = None if a.codex == "latest" else a.codex
+            data = RS.codex_receipt(session_id=sid)
+            if a.json:
+                print(json.dumps(data, indent=2))
+                raise SystemExit
+            spec = RS.build_codex_receipt_spec(
+                data, title=a.title, did=a.did or None, attention=a.attention or None
+            )
+        else:
+            cid = None if a.agy == "latest" else a.agy
+            data = RS.agy_receipt(conversation_id=cid)
+            if a.json:
+                print(json.dumps(data, indent=2))
+                raise SystemExit
+            spec = RS.build_agy_receipt_spec(
+                data, title=a.title, did=a.did or None, attention=a.attention or None
+            )
+        N.run(render_spec(spec, a.width, theme=a.theme), a, "receipt")
+        raise SystemExit
 
     if a.hermes:
         import briefing as N

@@ -43,10 +43,13 @@ ap = argparse.ArgumentParser(description=__doc__,
 # The shared flags work before or after the command name.
 common = argparse.ArgumentParser(add_help=False)
 common.add_argument("--width", type=int, default=argparse.SUPPRESS)
+common.add_argument("--theme", choices=sorted(N.THEMES), default=argparse.SUPPRESS)
 common.add_argument("--out", default=argparse.SUPPRESS)
 common.add_argument("--preview-dir", default=argparse.SUPPRESS)
 common.add_argument("--print", action="store_true", default=argparse.SUPPRESS)
-ap.set_defaults(width=N.CONFIG["width"], out=None, preview_dir=None, print=False)
+common.add_argument("--force", action="store_true", default=argparse.SUPPRESS)
+ap.set_defaults(width=N.CONFIG["width"], theme=None, out=None, preview_dir=None,
+                print=False, force=False)
 for act in common._actions:
     ap._add_action(act)
 _sub = ap.add_subparsers(dest="cmd", required=True)
@@ -71,8 +74,11 @@ p = sub.add_parser("week"); p.add_argument("start"); p.add_argument("--habits", 
 p = sub.add_parser("maze"); p.add_argument("--size", type=int, default=16); p.add_argument("--seed", type=int)
 p = sub.add_parser("wordsearch"); p.add_argument("title"); p.add_argument("words", nargs="+")
 p.add_argument("--size", type=int, default=13); p.add_argument("--seed", type=int); p.add_argument("--backwards", action="store_true")
-p = sub.add_parser("art"); p.add_argument("style", choices=["phyllotaxis", "flow", "contours", "ridges", "mandala"])
+p = sub.add_parser("art"); p.add_argument("style", choices=["phyllotaxis", "flow", "contours", "ridges", "mandala", "truchet", "fern", "life"])
 p.add_argument("--seed", type=int); p.add_argument("--caption")
+p = sub.add_parser("cards"); p.add_argument("titles", nargs="+")
+p.add_argument("--priority", default="MEDIUM"); p.add_argument("--owner", default="")
+p.add_argument("--tag", action="append", default=[]); p.add_argument("--prefix", default="TASK")
 p = sub.add_parser("exit-ticket"); p.add_argument("klass"); p.add_argument("question")
 p.add_argument("--copies", type=int, default=1); p.add_argument("--lines", type=int, default=4)
 p = sub.add_parser("tickets"); p.add_argument("title"); p.add_argument("--count", type=int, default=5)
@@ -83,6 +89,7 @@ p = sub.add_parser("qr"); p.add_argument("data"); p.add_argument("--caption")
 p = sub.add_parser("games"); p.add_argument("kind", choices=["noughts", "dots"])
 p = sub.add_parser("photo"); p.add_argument("path"); p.add_argument("--caption", default="")
 p.add_argument("--rotate", action="store_true"); p.add_argument("--contrast", type=float, default=1.2)
+p.add_argument("--dither", default="atkinson", choices=["atkinson", "bayer", "floyd", "threshold"])
 p = sub.add_parser("banner"); p.add_argument("text")
 p = sub.add_parser("ruler"); p.add_argument("mm", type=int, nargs="?", default=150)
 p = sub.add_parser("labels"); p.add_argument("texts", nargs="+"); p.add_argument("--sub", default="")
@@ -148,6 +155,11 @@ elif a.cmd == "wordsearch":
           "seed": a.seed, "backwards": a.backwards}]
 elif a.cmd == "art":
     W = [{"type": "art", "style": a.style, "seed": a.seed, "caption": a.caption}]
+elif a.cmd == "cards":
+    for idx, t in enumerate(a.titles, 1):
+        W += [{"type": "kanban_card", "id": f"{a.prefix}-{idx:02d}",
+               "priority": a.priority.upper(), "title": t,
+               "tags": a.tag, "owner": a.owner}, {"type": "cut"}]
 elif a.cmd == "exit-ticket":
     for i in range(a.copies):
         W += [{"type": "exit_ticket", "class": a.klass, "question": a.question,
@@ -165,7 +177,7 @@ elif a.cmd == "games":
     W = [{"type": "games", "kind": a.kind}]
 elif a.cmd == "photo":
     W = [{"type": "photo", "path": a.path, "caption": a.caption, "rotate": a.rotate,
-          "contrast": a.contrast}]
+          "contrast": a.contrast, "dither": a.dither}]
 elif a.cmd == "banner":
     W = [{"type": "banner", "text": a.text.upper()}]
 elif a.cmd == "ruler":
@@ -203,4 +215,4 @@ elif a.cmd == "wifi":
 elif a.cmd == "grid":
     W = [{"type": "lines", "style": "grid", "count": a.rows}]
 
-N.run(render_spec({"date": today.isoformat(), "widgets": W}, a.width), a, a.cmd)
+N.run(render_spec({"date": today.isoformat(), "widgets": W}, a.width, theme=a.theme), a, a.cmd)

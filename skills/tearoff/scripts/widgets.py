@@ -1181,7 +1181,7 @@ def w_wordsearch(S, o, ctx):
 
 
 @widget("art", "fun", "Generative art, new for every seed. style phyllotaxis|"
-        "flow|contours|ridges|mandala (mandala is line art to colour in).",
+        "flow|contours|ridges|mandala|truchet|fern|life (mandala is line art to colour in).",
         {"style": "phyllotaxis", "seed": 1})
 def w_art(S, o, ctx):
     d, W, M = S.d, S.W, S.M
@@ -1295,28 +1295,36 @@ def w_art(S, o, ctx):
 
 
 @widget("qr", "fun", "A QR code with a caption: a link, wifi details, a "
-        "phone number. Needs the qrencode command.",
-        {"data": "https://transportnsw.info", "caption": "Trip planner"})
+        "phone number. Pure Python built-in (falls back to qrencode for very long strings).",
+        {"data": "https://github.com/bennybuoy/tearoff", "caption": "tearoff"})
 def w_qr(S, o, ctx):
     W = S.W
-    path = None
+    target_px = S.s(o.get("size", 300))
+    q = None
     try:
-        with tempfile.NamedTemporaryFile(suffix=".png", delete=False) as tf:
-            path = tf.name
-        subprocess.run(["qrencode", "-o", path, "-s", "1", "-m", "0", "-l", "M",
-                        "--", o["data"]], check=True, capture_output=True)
-        with Image.open(path) as raw:
-            q = raw.convert("RGBA").convert("L")
-    except (OSError, subprocess.CalledProcessError):
-        S.text(W / 2, S.y, "[QR needs the qrencode command]", S.f("sans", 20),
-               anchor="ma")
-        S.y += S.s(30)
-        return
-    finally:
-        if path and os.path.exists(path):
-            os.unlink(path)
-    scale = max(1, min(S.s(o.get("size", 300)) // q.size[0], 12))
-    q = q.resize((q.size[0] * scale, q.size[1] * scale), Image.NEAREST)
+        import qr_pure
+        q = qr_pure.render_qr_image(o["data"], size=target_px, border=0)
+    except Exception:
+        q = None
+    if q is None:
+        path = None
+        try:
+            with tempfile.NamedTemporaryFile(suffix=".png", delete=False) as tf:
+                path = tf.name
+            subprocess.run(["qrencode", "-o", path, "-s", "1", "-m", "0", "-l", "M",
+                            "--", o["data"]], check=True, capture_output=True)
+            with Image.open(path) as raw:
+                q = raw.convert("RGBA").convert("L")
+            scale = max(1, min(target_px // q.size[0], 12))
+            q = q.resize((q.size[0] * scale, q.size[1] * scale), Image.NEAREST)
+        except (OSError, subprocess.CalledProcessError):
+            S.text(W / 2, S.y, "[QR data too long or qrencode missing]", S.f("sans", 20),
+                   anchor="ma")
+            S.y += S.s(30)
+            return
+        finally:
+            if path and os.path.exists(path):
+                os.unlink(path)
     _canvas(S, S.y + q.size[1] + 50)
     S.img.paste(q, (int(W / 2 - q.size[0] / 2), int(S.y)))
     S.y += q.size[1] + S.s(12)
@@ -1862,11 +1870,13 @@ def w_label(S, o, ctx):
 
 
 @widget("photo", "make", "Any picture file, dithered to black dots: a photo, "
-        "a kid's drawing, a diagram. rotate true turns a wide picture to run "
-        "down the strip.", {"path": "~/Pictures/example.jpg", "caption": "",
-                            "rotate": False, "contrast": 1.2})
+        "a kid's drawing, a diagram. dither atkinson|bayer|floyd|threshold "
+        "(default atkinson). rotate true turns a wide picture to run down the strip.",
+        {"path": "~/Pictures/example.jpg", "caption": "",
+         "rotate": False, "contrast": 1.2, "dither": "atkinson"})
 def w_photo(S, o, ctx):
-    from PIL import ImageEnhance, ImageOps
+    from PIL import ImageOps
+    import dither as _dither
     W, M = S.W, S.M
     path = os.path.expanduser(o["path"])
     if not os.path.exists(path):
@@ -1877,8 +1887,11 @@ def w_photo(S, o, ctx):
     w = W - 2 * M
     im = im.resize((w, max(1, round(im.size[1] * w / im.size[0]))), Image.LANCZOS)
     im = ImageOps.autocontrast(im, cutoff=1)
-    im = ImageEnhance.Contrast(im).enhance(o.get("contrast", 1.2))
-    im = im.convert("1").convert("L")          # Floyd-Steinberg dots
+    im = _dither.dither_image(
+        im,
+        method=o.get("dither", "atkinson"),
+        contrast=o.get("contrast", 1.2),
+    ).convert("L")
     _canvas(S, S.y + im.size[1] + 200)
     S.img.paste(im, (M, int(S.y)))
     S.y += im.size[1] + S.s(10)
@@ -1988,14 +2001,15 @@ def w_paper_chain(S, o, ctx):
 FULL_BLEED = {"poster_header", "exit_ticket"}
 
 
-def render_spec(spec, width=None):
+def render_spec(spec, width=None, theme=None):
     width = width or N.CONFIG["width"]
-    return _render_spec(spec, width)
+    theme = theme or spec.get("theme") or N.CONFIG.get("theme")
+    return _render_spec(spec, width, theme=theme)
 
 
-def _render_spec(spec, width):
+def _render_spec(spec, width, theme=None):
     """Returns a list of 1-bit images, one per print job (split at cuts)."""
-    ctx = {"date": spec.get("date")}
+    ctx = {"date": spec.get("date"), "theme": theme}
     jobs, parts = [], []
 
     def flush():
@@ -2025,7 +2039,7 @@ def _render_spec(spec, width):
         if kind not in WIDGETS:
             raise SystemExit(f"widget {i + 1}: unknown type {kind!r}. "
                              f"Run widgets.py --list for the names.")
-        S = Sheet(width, 5000)
+        S = Sheet(width, 5000, theme=o.get("theme") or theme)
         S.y = 0 if kind in FULL_BLEED else S.s(4)
         try:
             WIDGETS[kind]["fn"](S, o, ctx)
@@ -2038,6 +2052,15 @@ def _render_spec(spec, width):
         parts.append(S.img.crop((0, 0, width, h)))
     flush()
     return jobs
+
+
+# Register Track A extra widgets & zero-numpy art styles cleanly on import.
+try:
+    import sys as _sys
+    import widgets_extra as _widgets_extra
+    _widgets_extra.register_into(_sys.modules[__name__])
+except ImportError:  # pragma: no cover
+    pass
 
 
 GROUPS = ("structure", "day", "data", "words", "fun", "class", "home", "make")
@@ -2087,9 +2110,11 @@ if __name__ == "__main__":
     ap.add_argument("--list", action="store_true")
     ap.add_argument("--doc", action="store_true")
     ap.add_argument("--width", type=int, default=N.CONFIG["width"])
+    ap.add_argument("--theme", choices=sorted(N.THEMES), default=None)
     ap.add_argument("--out")
     ap.add_argument("--preview-dir")
     ap.add_argument("--print", action="store_true")
+    ap.add_argument("--force", action="store_true")
     a = ap.parse_args()
     if a.list:
         for name, w in WIDGETS.items():
@@ -2104,4 +2129,4 @@ if __name__ == "__main__":
                 spec = json.load(fh)
         else:
             ap.error("give --spec FILE, --sampler, --list or --doc")
-        N.run(render_spec(spec, a.width), a, "strip")
+        N.run(render_spec(spec, a.width, theme=a.theme), a, "strip")

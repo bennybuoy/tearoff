@@ -1,10 +1,10 @@
 ---
 name: tearoff
 description: "Print on a thermal receipt printer: daily briefings, week-ahead strips, to-do and shopping lists, job receipts, puzzles, labels, art."
-version: 0.1.0
+version: 0.2.0
 author: tearoff contributors
 license: MIT
-platforms: [linux, macos]
+platforms: [linux, macos, windows]
 metadata:
   hermes:
     tags: [printing, thermal-printer, receipt-printer, escpos, briefing, daily-brief, shopping-list, todo, blueprint, hardware]
@@ -96,12 +96,17 @@ Then `T test` prints a small alignment strip.
 | Wifi card with QR | `T quick wifi "NetworkName" "password" --print` |
 | Maze, sudoku, word search | `T quick maze` · `T quick sudoku --level medium` · `T quick wordsearch "Title" WORD ...` |
 | Classroom | `T quick exit-ticket CLASS "Question?" --copies 5` · `T quick bingo "Title" 24+ words --cards 6` · `T quick punnett Aa Aa` |
-| Art, a photo | `T quick art flow --seed 5` (also `phyllotaxis contours ridges mandala`) · `T quick photo FILE` |
-| Daily briefing | `T newspaper --edition FILE` or `T gig --edition FILE` |
+| Art, a photo | `T quick art truchet --seed 5` (also `phyllotaxis flow contours ridges mandala fern life`) · `T quick photo FILE` (`--dither atkinson\|bayer\|floyd`) |
+| Kanban tear-cards | `T quick cards "Fix auth" "Ship v0.2" --priority HIGH --print` |
+| Pipe Markdown | `cat notes.md \| T md --theme swiss --print` |
+| Layout lint | `T lint --spec FILE` (checks overflow, emoji, ink density, roll length) |
+| Virtual printer studio | `T studio --open` (offline browser thermal roll simulator) |
+| Daily briefing | `T newspaper --edition FILE` or `T gig --edition FILE` (`--theme editorial\|zine\|swiss\|terminal`) |
 | Any composed strip | `T strip --spec FILE` |
 | Weather and day facts (JSON) | `T facts --date YYYY-MM-DD` · `T facts --week YYYY-MM-DD` |
 | Start a week-ahead strip | `T week --start MONDAY --out FILE` |
-| Job receipt | `T receipt --title "..." --did "..." --print` (add `--hermes ${HERMES_SESSION_ID}` in Hermes) |
+| Job receipt | `T receipt --title "..." --did "..." --print` (`--hermes`, `--codex`, `--agy`, `--git`, or Claude Code default) |
+| MCP server (agy / Claude / Cursor) | `T mcp` (zero-dependency stdio MCP returning inline PNG previews) |
 | Every widget | `T widgets` (names) · `references/widgets.md` (working JSON for each) |
 | Printer health | `T status` |
 

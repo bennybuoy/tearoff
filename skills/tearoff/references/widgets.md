@@ -174,6 +174,22 @@ The week ahead: one block per day with its entries ([time, what, where]), an opt
 {"type": "week_plan", "days": [{"date": "2026-03-16", "sky": ["sun", "26°"], "entries": [["08:35", "12PHY", "Lab 3"], ["09:35", "9MA", "M2"], ["13:35", "8MA", "M2"]], "note": ""}, {"date": "2026-03-17", "sky": ["rain", "21°"], "entries": [["09:35", "10MA", "M5"], ["10:55", "11PHY", "Lab 1"]], "note": "Faculty meeting after school."}, {"date": "2026-03-18", "sky": ["cloud", "20°"], "entries": [], "note": ""}]}
 ```
 
+### `kanban_card`
+
+Cut-ready physical task card with inverted header strip, wrapped title, optional sub-checklist, tags, and dashed DONE footer.
+
+```json
+{"type": "kanban_card", "id": "TASK-42", "priority": "HIGH", "title": "Ship Atkinson dithering & Markdown strip engine", "subtitle": "Keep pure Python + Pillow fast (<250 ms)", "checklist": [[true, "Atkinson & Bayer dithering"], [false, "Wire CLI entrypoint"]], "tags": ["engine", "v2", "craft"], "owner": "BEN", "due": "FRI"}
+```
+
+### `boarding_pass`
+
+Airline/train/event boarding pass with giant FROM > TO header, 4-column metadata grid, perforated tear-off stub, and optional QR.
+
+```json
+{"type": "boarding_pass", "carrier": "TEAROFF EXPRESS", "kind": "BOARDING PASS", "from_code": "SYD", "from_city": "Sydney", "to_code": "MEL", "to_city": "Melbourne", "passenger": "SAM RIVERA", "flight": "QF 421", "cells": [["DATE", "14 MAR"], ["BOARD", "07:25"], ["GATE", "G12"], ["SEAT", "14A"]], "stub_note": "GROUP 2  ·  WINDOW", "qr": "BP:QF421/SYD-MEL/14A/RIVERA"}
+```
+
 ## data
 
 ### `weather_chart`
@@ -280,6 +296,22 @@ Empty tick grid: one row per habit, one column per day. For a week on the fridge
 {"type": "habit_grid", "habits": ["Water", "Walk", "Marking", "Bed by 10"], "start": "2026-03-16", "days": 7}
 ```
 
+### `heatmap`
+
+GitHub-style 1-bit contribution tile grid with 5 distinct thermal patterns (0..4) and legend. Accepts 'weeks' or 'rows'.
+
+```json
+{"type": "heatmap", "title": "COMMITS  ·  LAST 12 WEEKS", "weeks": [[0, 1, 2, 1, 3, 0, 0], [1, 2, 4, 2, 1, 1, 0], [0, 0, 1, 3, 2, 0, 1], [2, 3, 4, 4, 3, 2, 1], [1, 1, 2, 2, 1, 0, 0], [0, 2, 3, 4, 2, 1, 0], [1, 3, 3, 2, 4, 2, 1], [2, 2, 1, 3, 3, 1, 0], [0, 1, 2, 4, 4, 3, 1], [1, 2, 3, 2, 2, 1, 0], [2, 4, 4, 3, 2, 1, 1], [1, 3, 4, 4, 3, 2, 0]], "labels": ["Sep", "Oct", "Nov"], "footer": "142 contributions  ·  19-day streak"}
+```
+
+### `git_receipt`
+
+Physical commit/PR receipt with proportional +/- diffstat bars in solid/hatched ink, CI checks, and optional QR code.
+
+```json
+{"type": "git_receipt", "repo": "ben/tearoff", "branch": "main", "title": "feat: Atkinson dither & markdown strip engine", "sha": "a1b2c3d4", "author": "Ben", "when": "2026-11-29 14:03", "files": [["skills/tearoff/scripts/dither.py", 142, 0], ["skills/tearoff/scripts/markdown_strip.py", 268, 12], ["skills/tearoff/scripts/widgets_extra.py", 410, 35]], "stats": [3, 820, 47], "checks": [["pytest", true], ["ruff", true], ["smoke", true]], "url": "https://github.com/example/tearoff/commit/a1b2c3d4"}
+```
+
 ## words
 
 ### `quote`
@@ -334,7 +366,7 @@ Word search from your own word list (class vocabulary, names). Letters only; siz
 
 ### `art`
 
-Generative art, new for every seed. style phyllotaxis|flow|contours|ridges|mandala (mandala is line art to colour in).
+Generative art, new for every seed. style phyllotaxis|flow|contours|ridges|mandala|truchet|fern|life (mandala is line art to colour in).
 
 ```json
 {"type": "art", "style": "phyllotaxis", "seed": 1}
@@ -342,10 +374,10 @@ Generative art, new for every seed. style phyllotaxis|flow|contours|ridges|manda
 
 ### `qr`
 
-A QR code with a caption: a link, wifi details, a phone number. Needs the qrencode command.
+A QR code with a caption: a link, wifi details, a phone number. Pure Python built-in (falls back to qrencode for very long strings).
 
 ```json
-{"type": "qr", "data": "https://transportnsw.info", "caption": "Trip planner"}
+{"type": "qr", "data": "https://github.com/bennybuoy/tearoff", "caption": "tearoff"}
 ```
 
 ### `exit_ticket`
@@ -426,10 +458,10 @@ Dinners for the week: a day chip, the meal, an optional short note. rows are [DA
 
 ### `recipe`
 
-Recipe card: title, serves/time, ingredients in two columns, numbered method.
+Kitchen tear-off recipe card with metadata strip, checkboxed ingredients, and numbered steps with optional [ ] timer boxes.
 
 ```json
-{"type": "recipe", "title": "Weeknight fried rice", "serves": "4", "time": "20 min", "ingredients": ["3 cups cooked rice", "2 eggs", "1 cup frozen peas", "2 spring onions", "2 tbsp soy sauce", "1 tbsp oil"], "method": ["Scramble the eggs in a hot oiled pan, then set aside.", "Fry the rice and peas for five minutes.", "Return the eggs, add soy and spring onions, toss and serve."], "note": ""}
+{"type": "recipe", "title": "Crispy Chili Oil Noodles", "meta": "Prep 10m · Cook 12m · Serves 2", "ingredients": ["200g wheat noodles", "2 cloves garlic, minced", "1 tbsp chili flakes", "2 tbsp neutral oil", "1 tbsp soy sauce", "2 spring onions"], "steps": [{"text": "Boil noodles in salted water until al dente.", "timer": "6 min"}, {"text": "Heat oil until shimmering, pour over garlic and chili.", "timer": "2 min"}, "Toss drained noodles with chili oil, soy sauce, and spring onions."], "note": "Top with a crispy fried egg."}
 ```
 
 ### `receipt`
@@ -460,10 +492,10 @@ A bold label for a box, jar, shelf or lab bottle. Print a batch with cuts betwee
 
 ### `photo`
 
-Any picture file, dithered to black dots: a photo, a kid's drawing, a diagram. rotate true turns a wide picture to run down the strip.
+Any picture file, dithered to black dots: a photo, a kid's drawing, a diagram. dither atkinson|bayer|floyd|threshold (default atkinson). rotate true turns a wide picture to run down the strip.
 
 ```json
-{"type": "photo", "path": "~/Pictures/example.jpg", "caption": "", "rotate": false, "contrast": 1.2}
+{"type": "photo", "path": "~/Pictures/example.jpg", "caption": "", "rotate": false, "contrast": 1.2, "dither": "atkinson"}
 ```
 
 ### `banner`

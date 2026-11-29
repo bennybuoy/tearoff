@@ -17,13 +17,16 @@ import time
 
 from PIL import Image, ImageDraw, ImageFont
 
+import transports as _transports
+
 DEFAULTS = {
-    "printer_host": None,        # e.g. "192.168.1.50"
+    "printer_host": None,        # IP, host:port, or URI (tcp://, usb://, cups://, serial://, file://)
     "printer_port": 9100,
     "width": 576,                # dots across: 576 for 80 mm paper, 384 for 58 mm
     "masthead": "THE DAILY BRIEFING",
     "place": "HOME", "lat": None, "lon": None,
     "schedule_cmd": None,        # optional command printing a timetable as JSON
+    "theme": "editorial",        # editorial | zine | swiss | terminal
     "fonts": {},                 # optional {"display": "/path/to/font.ttf", ...}
 }
 
@@ -66,19 +69,18 @@ FONT_SPECS = {
     "black": "Noto Sans:black",
     "mono": "Noto Sans Mono:bold",
 }
+THEMES = {
+    "editorial": {},
+    "zine": {"display": "black", "serif": "bold", "serifi": "bold", "serifbi": "black"},
+    "swiss": {"display": "black", "displayi": "bold", "serif": "sans", "serifi": "sans", "serifbi": "bold"},
+    "terminal": {k: "mono" for k in FONT_SPECS},
+}
 _FONT_FILES = {}
 
 
 def font_file(name):
     if name not in _FONT_FILES:
-        path = CONFIG["fonts"].get(name)
-        if not path:
-            try:
-                path = subprocess.run(["fc-match", "-f", "%{file}", FONT_SPECS[name]],
-                                      capture_output=True, text=True, timeout=10,
-                                      check=True).stdout.strip()
-            except (OSError, subprocess.SubprocessError):
-                path = None
+        path = _transports.find_font_file(name, FONT_SPECS, CONFIG["fonts"])
         if not path or not os.path.exists(path):
             raise SystemExit(
                 f"No font found for '{name}' ({FONT_SPECS[name]}). Install the Noto "
@@ -122,9 +124,11 @@ class _DrawProxy:
 
 
 class Sheet:
-    def __init__(self, width, height=6000):
+    def __init__(self, width, height=6000, theme=None):
         self.W = width
         self.k = width / 576
+        self.theme = theme or CONFIG.get("theme") or "editorial"
+        self._font_map = THEMES.get(self.theme, {})
         self._img = Image.new("L", (width, height), 255)
         self._d = ImageDraw.Draw(self._img)
         self.d = _DrawProxy(self)
@@ -155,9 +159,10 @@ class Sheet:
         return max(1, round(n * self.k))
 
     def f(self, name, size):
-        key = (name, size)
+        mapped = self._font_map.get(name, name)
+        key = (mapped, size)
         if key not in self._fc:
-            self._fc[key] = ImageFont.truetype(font_file(name), self.s(size))
+            self._fc[key] = ImageFont.truetype(font_file(mapped), self.s(size))
         return self._fc[key]
 
     def text(self, x, y, t, font, fill=0, anchor="la"):
@@ -729,49 +734,44 @@ DLE_EOT = bytes([0x10, 0x04])             # DLE EOT n  real-time status
 
 
 def send(img, feed=5, cut=True):
-    """Send a 1-bit image as ESC/POS raster, then feed and cut."""
-    w, h = img.size
-    if w % 8 != 0:
-        raise ValueError(f"image width must be a multiple of 8 dots, got {w}")
-    raw = img.point(lambda p: 255 - p).tobytes()  # 1 = black dot
-    rowbytes = w // 8
-    out = bytearray(ESC_INIT)
-    band = 96
-    for y in range(0, h, band):
-        rows = min(band, h - y)
-        out += GS_RASTER + bytes([rowbytes % 256, rowbytes // 256,
-                                      rows % 256, rows // 256])
-        out += raw[y * rowbytes:(y + rows) * rowbytes]
-    out += ESC_FEED + bytes([feed])
-    if cut:
-        out += GS_CUT
-    # The printer takes data only as fast as it prints, so allow a long stall
-    # per chunk, and report exactly how far we got if it stops answering.
-    if not PRINTER[0]:
+    """Send a 1-bit image as ESC/POS raster over the configured transport."""
+    raw_escpos = _transports.encode_escpos(img, feed=feed, cut=cut)
+    target = PRINTER[0]
+    if not target:
         raise SystemExit("NOT PRINTED. " + NO_PRINTER)
-    sent = 0
+    parsed = _transports.parse_printer_target(target, default_port=PRINTER[1])
+    if parsed["scheme"] == "tcp":
+        sent = 0
+        try:
+            with socket.create_connection((parsed["host"], parsed["port"]), timeout=10) as s:
+                s.settimeout(90)
+                for i in range(0, len(raw_escpos), 4096):
+                    s.sendall(raw_escpos[i:i + 4096])
+                    sent = i + 4096
+        except OSError as exc:
+            pct = min(100, round(sent / len(raw_escpos) * 100))
+            raise SystemExit(
+                f"PRINT FAILED: the printer stopped responding after about {pct}% "
+                f"of the job ({exc}). Part of the strip may have printed. Do NOT "
+                "resend. Tell the user, and ask them to check the printer (power, paper, "
+                f"network) at {parsed['host']}:{parsed['port']}.")
+        return len(raw_escpos)
     try:
-        with socket.create_connection(PRINTER, timeout=10) as s:
-            s.settimeout(90)
-            for i in range(0, len(out), 4096):
-                s.sendall(bytes(out[i:i + 4096]))
-                sent = i + 4096
-    except OSError as exc:
-        pct = min(100, round(sent / len(out) * 100))
-        raise SystemExit(
-            f"PRINT FAILED: the printer stopped responding after about {pct}% "
-            f"of the job ({exc}). Part of the strip may have printed. Do NOT "
-            "resend. Tell the user, and ask them to check the printer (power, paper, "
-            f"network) at {PRINTER[0]}:{PRINTER[1]}.")
-    return len(out)
+        return _transports.send_bytes(raw_escpos, target, default_port=PRINTER[1])
+    except _transports.TransportError as exc:
+        raise SystemExit(f"PRINT FAILED: {exc}")
 
 
 def status():
     """Ask the printer how it is. Returns a one-line human summary."""
-    if not PRINTER[0]:
+    target = PRINTER[0]
+    if not target:
         return "PRINTER UNREACHABLE: " + NO_PRINTER
+    parsed = _transports.parse_printer_target(target, default_port=PRINTER[1])
+    if parsed["scheme"] != "tcp":
+        return _transports.query_status(target, default_port=PRINTER[1])
     try:
-        with socket.create_connection(PRINTER, timeout=5) as s:
+        with socket.create_connection((parsed["host"], parsed["port"]), timeout=5) as s:
             s.settimeout(5)
             got = {}
             for name, n in (("printer", 1), ("error", 3), ("paper", 4)):
@@ -781,7 +781,7 @@ def status():
                     raise OSError(f"empty reply to {name} status query")
                 got[name] = data[-1]
     except OSError as exc:
-        return f"PRINTER UNREACHABLE at {PRINTER[0]}:{PRINTER[1]} ({exc})"
+        return f"PRINTER UNREACHABLE at {parsed['host']}:{parsed['port']} ({exc})"
     notes = []
     notes.append("OFFLINE" if got["printer"] & 0x08 else "online")
     notes.append("ERROR FLAGGED" if got["error"] & 0x6C else "no error")
@@ -842,13 +842,21 @@ def run(jobs, a, stem):
     if a.print:
         if os.environ.get("TEAROFF_DRY_RUN"):
             raise SystemExit("NOT PRINTED. Printing is disabled in dry-run mode.")
+        guard = _transports.PrintGuard()
+        try:
+            guard.check(jobs, force=bool(getattr(a, "force", False)))
+        except _transports.PrintGuardError as exc:
+            raise SystemExit(f"NOT PRINTED. {exc}")
         first = status()
         if "UNREACHABLE" in first or "OFFLINE" in first or "PAPER OUT" in first:
             raise SystemExit(f"NOT PRINTED. {first}. Nothing was sent. Tell "
                              "the user; do not retry in a loop.")
         for im in jobs:
             print("sent", send(im), "bytes")
-        time.sleep(8 + sum(im.size[1] for im in jobs) / 400)
+        guard.record(jobs, stem=stem)
+        parsed = _transports.parse_printer_target(PRINTER[0], default_port=PRINTER[1])
+        if parsed["scheme"] == "tcp":
+            time.sleep(8 + sum(im.size[1] for im in jobs) / 400)
         print(status())
 
 
@@ -857,12 +865,17 @@ def cli():
     ap.add_argument("--edition", required=True, help="edition JSON file")
     ap.add_argument("--width", type=int, default=CONFIG["width"],
                     help="dots across (default from config; 576 = 80 mm paper)")
+    ap.add_argument("--theme", choices=sorted(THEMES), default=None,
+                    help="paper typography theme (editorial|zine|swiss|terminal)")
     ap.add_argument("--out", help="save the full strip as one PNG")
     ap.add_argument("--preview-dir", help="save PNG slices here to inspect")
     ap.add_argument("--print", action="store_true", help="send to printer")
+    ap.add_argument("--force", action="store_true", help="bypass duplicate-strip guard")
     return ap
 
 
 if __name__ == "__main__":
     a = cli().parse_args()
+    if a.theme:
+        CONFIG["theme"] = a.theme
     run([render(a.width, load_edition(a.edition))], a, "newspaper")

@@ -8,8 +8,9 @@ morning's briefing, the week ahead, a shopping list sorted by aisle, a receipt f
 the long job your agent just finished.
 
 tearoff is a small Python library of things worth printing, packaged as an agent
-skill for [Hermes Agent](https://github.com/NousResearch/hermes-agent) and Claude
-Code. The agent supplies facts and words. It never has to draw.
+skill and zero-dependency MCP server for [Hermes Agent](https://github.com/NousResearch/hermes-agent),
+Claude Code, and **Google Antigravity (`agy`)**. The agent supplies facts and
+words. It never has to draw.
 
 ![Six printed strips: a newspaper briefing, a gig-poster briefing, a week-ahead strip, weather widgets, a job receipt, and puzzles](docs/gallery/hero.png)
 
@@ -21,7 +22,9 @@ Everything above is real output, 576 dots wide, exactly as it comes off the prin
 |---|---|
 | **Daily briefing** | Two complete layouts, [newspaper](docs/gallery/newspaper.png) and [gig poster](docs/gallery/gig-poster.png), driven by one JSON file: timetable to scale, weather curve over rain bars, to-dos, a ticket stub for tonight, a fun fact. |
 | **Week ahead** | [One block per day](docs/gallery/week-ahead.png) with classes or meetings, duties and the forecast. |
-| **Job receipt** | When a long agent session ends (Claude Code or Hermes): [time, tool calls, tokens and approximate cost](docs/gallery/job-receipt.png), read from the session's own records. |
+| **Job receipt** | When a long agent session ends (Claude Code, Hermes, Codex CLI, Google Antigravity, or `--git` commits): [time, tool calls, tokens and approximate cost](docs/gallery/job-receipt.png), read from the session's own records. |
+| **Markdown & tactile cards** | Pipe any Markdown straight to paper (`cat notes.md \| tearoff md --print`), cut-ready physical Kanban cards, boarding passes, GitHub-style activity heatmaps, and kitchen recipe cards with timer checkboxes. |
+| **Virtual printer studio** | No printer yet? Run `tearoff studio` for an offline virtual thermal paper roll in your browser with 58/80 mm toggle, live JSON/Markdown preview, and one-click printing. |
 | **Lists** | To-do lists, and [shopping lists that sort themselves into supermarket aisles](docs/gallery/shopping-list.png). Meal plans that come with their shopping list on a separate cut. |
 | **Weather** | [Hourly chart, icon row, sun arc, moon for the week, UV gauge, sparklines](docs/gallery/weather.png). |
 | **Classroom** | Exit tickets, bingo cards, Punnett squares, cryptograms, word searches from your vocabulary list, merit tickets, sudoku. |
@@ -30,15 +33,32 @@ Everything above is real output, 576 dots wide, exactly as it comes off the prin
 
 ![Five generative art styles: flow field, contours, ridgelines, mandala, phyllotaxis](docs/gallery/art-row.png)
 
-There are 59 widgets in all. [`skills/tearoff/references/widgets.md`](skills/tearoff/references/widgets.md)
+![v0.2 additions: Truchet tiles, Barnsley fern, Game of Life, Kanban cards, heatmap, and boarding pass](docs/gallery/v02-row.png)
+
+There are 63 widgets and 8 generative art styles in all. [`skills/tearoff/references/widgets.md`](skills/tearoff/references/widgets.md)
 lists every one with a working JSON example, and the `sampler-*.png` files in
 [`docs/gallery/`](docs/gallery/) show them all.
 
 ## Install
 
 You need Python 3.10+, [Pillow](https://python-pillow.org/), and the Noto fonts
-(`noto-fonts` on Arch, `fonts-noto` on Debian and Ubuntu). `numpy` is used by one
-art style and `qrencode` by the QR and wifi widgets; both are optional.
+(`noto-fonts` on Arch, `fonts-noto` on Debian and Ubuntu; macOS and Windows
+system font directories are scanned automatically without `fc-match`). QR codes
+work out of the box in pure Python (no `qrencode` binary required), and
+`numpy` is only optional for the `contours` art style.
+
+**Google Antigravity (`agy`) — Native Plugin (Skill + MCP Server)**
+
+```bash
+./install.sh agy             # installs plugin.json, mcp_config.json & skill to ~/.gemini/config/plugins/tearoff
+# or skill only:
+./install.sh agy-skill       # copies skill to ~/.gemini/config/skills/tearoff
+```
+
+The repository root also ships `plugin.json` and `mcp_config.json`, so it is a
+native Antigravity plugin out of the box. Its zero-dependency stdio MCP server
+(`tearoff mcp`) returns inline PNG previews directly to any MCP client (Antigravity,
+Claude Desktop, Cursor, Codex, Hermes).
 
 **Hermes Agent**
 
@@ -60,12 +80,14 @@ Hermes's install-time security scan with a `safe` verdict.
 ./install.sh claude          # copies the skill to ~/.claude/skills/tearoff
 ```
 
-**Plain command line**
+**Plain command line / `uvx`**
 
 ```bash
-git clone https://github.com/bennybuoy/tearoff && cd tearoff
-bin/tearoff setup --printer 192.168.1.50      # your printer's address
+pip install -e .             # installs the `tearoff` command
+# or run straight from a clone:
+bin/tearoff setup --printer 192.168.1.50      # or usb:///dev/usb/lp0, cups://Printer, serial:///dev/rfcomm0
 bin/tearoff test                              # prints an alignment strip
+bin/tearoff studio --open                     # virtual thermal paper roll in your browser
 ```
 
 Then say "print my day", "print a shopping list: milk, bananas, two avocados" or
@@ -73,10 +95,12 @@ Then say "print my day", "print a shopping list: milk, bananas, two avocados" or
 
 ```bash
 bin/tearoff quick shop Milk Bananas "2 avocados" "Tinned tomatoes" --print
-bin/tearoff quick banner "HAPPY BIRTHDAY" --print
-bin/tearoff quick art flow --seed 5 --print
+bin/tearoff quick cards "Fix auth" "Ship v0.2" --priority HIGH --print
+bin/tearoff quick art truchet --seed 5 --print
+cat notes.md | bin/tearoff md --theme swiss --out notes.png
+bin/tearoff receipt --git --print
+bin/tearoff lint --spec skills/tearoff/examples/week-ahead.json
 bin/tearoff newspaper --edition skills/tearoff/examples/newspaper-event-day.json --print
-bin/tearoff strip --spec skills/tearoff/examples/week-ahead.json --print
 ```
 
 No printer yet? Everything renders to PNG:
@@ -162,18 +186,25 @@ piece of paper. Keep it that way if you extend it.
 
 ## Hardware
 
-Any ESC/POS receipt printer with a network port should work: tearoff sends plain
-`GS v 0` raster images to TCP port 9100 and asks for status with `DLE EOT`.
-Developed on a generic 80 mm printer that identifies as an Epson TM-T88 type.
+Any ESC/POS receipt printer works via pluggable `--printer` URIs:
+- `192.168.1.50` / `tcp://192.168.1.50:9100` — network ESC/POS (`GS v 0` + `DLE EOT` status)
+- `usb:///dev/usb/lp0` — direct Linux USB thermal printer
+- `cups://PrinterName` — macOS / Linux USB printer via raw CUPS queue
+- `serial:///dev/rfcomm0` — Bluetooth RFCOMM / serial 58 mm printers
+- `file:///tmp/out.bin` — raw ESC/POS capture for offline testing
+
+Built-in **PrintGuard** prevents runaway agent loops from unrolling a whole roll
+(blocks duplicate SHA-256 reprints within 5 minutes unless `--force` is passed,
+and caps throughput at 3,000 mm/hour by default, configurable via `TEAROFF_MAX_MM_HOUR`).
 
 - 80 mm paper is 576 dots wide (some printers use 512); 58 mm paper is 384. Set it
-  with `tearoff setup --width`. Layouts scale with the width.
-- Everything is sent as an image, so the printer's own fonts do not matter.
-- Black and white only. "Grey" is a dot pattern.
+  with `tearoff setup --width`. Layouts scale with the width while physical rulers
+  and grids stay true to 203 dpi (8 dots/mm).
+- Everything is sent as a 1-bit image (photos default to crisp Bill Atkinson
+  dithering, with `bayer`, `floyd`, and `threshold` also available).
+- Four swap-in typography themes (`--theme`): `editorial`, `zine`, `swiss`, and `terminal`.
 - Thermal paper fades in sunlight and heat. This is for today's paper, not the
   archive.
-- USB-only printers are not supported yet. A print server or a small
-  network-to-USB bridge works.
 
 ## Configuration
 

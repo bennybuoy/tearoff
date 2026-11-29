@@ -192,18 +192,20 @@ def draw_dotmatrix_text(
         # Align top of 5x7 cap height nicely inside TrueType ascender box
         y0 = y + max(0.0, (font_size - glyph_h) * 0.35)
 
-    # Pin dot diameter: always bold enough to print darkly on 203-dpi thermal paper
-    # while preserving a crisp visible white gap between adjacent impact pins!
-    # - Body sizes (pitch < 3.8 px): solid 2x2 pin dots on >= 2.8 px lattice (1px gap)
-    # - Medium / bold sizes (pitch 3.8..4.5 px): bold 3x3 round/square pins
-    # - Display / headlines (pitch >= 4.5 px): chunky circular impact pins!
+    # Authentic Epson FX-80 Emphasized / NLQ impact needle geometry:
+    # Real 9-pin hammers are slightly wider than the pin step so adjacent dots
+    # kiss/overlap along strokes (giving jet-black optical density on thermal
+    # paper while preserving the chunky scalloped 5x7 dot-matrix silhouette!).
     min_p = min(px, py)
-    use_circle = min_p >= 3.8
+    use_circle = min_p >= 3.6
     if use_circle:
-        dot_r = max(1.35, min_p * 0.39)
+        # Chunky kissing round impact pins (visibly beaded, jet black on thermal)
+        dot_r = max(1.8, min_p * 0.49)
     else:
-        # Always use solid 2x2 impact dots so small captions stay dark and legible
-        dot_sz = 2
+        # Bold Epson Emphasized body pins: solid 3x3 (or 2x3 vertical double-strike)
+        # so every body line & small caption burns jet-black on 203-dpi thermal paper
+        dot_w = 2 if px < 2.5 else 3
+        dot_h = 3 if py >= 2.45 else 2
 
     # Keep top of display letters cleanly clear of any rule directly above
     if v_anc not in ("m", "b", "d"):
@@ -229,9 +231,9 @@ def draw_dotmatrix_text(
                             fill=fill,
                         )
                     else:
-                        ix = int(round(cx - dot_sz * 0.5))
-                        iy = int(round(cy - dot_sz * 0.5))
+                        ix = int(round(cx - dot_w * 0.5))
+                        iy = int(round(cy - dot_h * 0.5))
                         draw.rectangle(
-                            [ix, iy, ix + dot_sz - 1, iy + dot_sz - 1],
+                            [ix, iy, ix + dot_w - 1, iy + dot_h - 1],
                             fill=fill,
                         )

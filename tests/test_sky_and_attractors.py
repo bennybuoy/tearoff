@@ -141,8 +141,19 @@ def test_render_star_chart_lochinvar_and_london():
     assert img_loch.size[1] >= 600
     assert dt_loch < 2.0
     ink_loch = _ink_fraction(img_loch)
-    # Circular black night-sky disk occupies ~35–65% of the strip
-    assert 0.20 < ink_loch < 0.80
+    # Default light-paper antique star atlas keeps ink crisp (no thermal dot bloom)
+    assert 0.03 < ink_loch < 0.25
+
+    # Optional dark_sky=True renders inverted black night-sky disk
+    img_dark = sky_chart.render_star_chart(
+        576,
+        lat=-32.7,
+        lon=151.45,
+        place="Lochinvar",
+        when=dt.datetime(2026, 6, 23, 11, 0, tzinfo=dt.timezone.utc),
+        dark_sky=True,
+    )
+    assert 0.20 < _ink_fraction(img_dark) < 0.80
 
     # London winter evening (Orion, Sirius, Taurus, Polaris high up)
     t0 = time.perf_counter()
@@ -159,7 +170,7 @@ def test_render_star_chart_lochinvar_and_london():
     assert img_lon.size[1] >= 600
     assert dt_lon < 2.0
     ink_lon = _ink_fraction(img_lon)
-    assert 0.20 < ink_lon < 0.80
+    assert 0.03 < ink_lon < 0.25
 
     # Different hemispheres / times must render visibly distinct charts
     assert img_loch.tobytes() != img_lon.tobytes()
@@ -170,7 +181,7 @@ def test_render_star_chart_narrow_width_and_default_when():
     assert img.mode == "1"
     assert img.size[0] == 384
     assert img.size[1] >= 400
-    assert 0.20 < _ink_fraction(img) < 0.80
+    assert 0.03 < _ink_fraction(img) < 0.25
 
 
 # ─────────────────────── 3. render_attractor_grayscale tests ────────────────

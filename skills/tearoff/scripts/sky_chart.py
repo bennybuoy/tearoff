@@ -788,13 +788,17 @@ def _draw_sky_moon(
     r: int,
     phase: float,
     lat: float,
+    *,
+    dark_sky: bool = False,
 ) -> None:
-    """Draw a crisp lunar phase glyph on the black sky disk."""
+    """Draw a crisp lunar phase glyph on either a light atlas or dark sky disk."""
     cxi, cyi = round(cx), round(cy)
     w, h = img.size
     pix = img.load()
-    # Mask background behind moon with a 2px black halo so stars don't crowd it
-    draw.ellipse([cxi - r - 2, cyi - r - 2, cxi + r + 2, cyi + r + 2], fill=0)
+    bg = 0 if dark_sky else 255
+    rim = 255 if dark_sky else 0
+    # Mask background behind moon with a 2px halo so stars don't crowd it
+    draw.ellipse([cxi - r - 2, cyi - r - 2, cxi + r + 2, cyi + r + 2], fill=bg)
     sign = -1 if lat < 0 else 1
     cos_p = math.cos(2.0 * math.pi * phase)
     for yy in range(-r, r + 1):
@@ -809,8 +813,7 @@ def _draw_sky_moon(
             px = cxi + sign * xx
             if 0 <= px < w:
                 pix[px, py] = 255 if bright else 0
-    # Thin white rim so even a slim crescent or new moon is legible on black sky
-    draw.ellipse([cxi - r, cyi - r, cxi + r, cyi + r], outline=255, width=1)
+    draw.ellipse([cxi - r, cyi - r, cxi + r, cyi + r], outline=rim, width=2 if not dark_sky else 1)
 
 
 def render_star_chart(
@@ -821,17 +824,20 @@ def render_star_chart(
     place: str = "",
     when: dt.datetime | None = None,
     fonts: dict | None = None,
+    dark_sky: bool = False,
 ) -> Image.Image:
-    """Render a 1-bit circular night-sky planisphere for (lat, lon, when).
+    """Render a 1-bit circular celestial planisphere for (lat, lon, when).
 
-    Computes real Julian Date, GMST, LST, equatorial->horizontal star & Moon
-    positions, stereographic zenith projection (N top, S bottom, E left, W right),
-    constellation stick-figures, stippled Milky Way, ecliptic arc, Moon glyph,
-    and an editorial footer with magnitude legend.
+    Defaults to crisp antique white-paper atlas mode (``dark_sky=False``) which
+    avoids thermal dot-bloom and keeps small stars & labels razor-sharp on 203 dpi
+    paper; pass ``dark_sky=True`` for an inverted black night-sky disk.
     """
     S = _make_sheet(width, fonts=fonts)
     W, M, k = S.W, S.M, S.k
     d = S.d
+
+    sky_bg = 0 if dark_sky else 255
+    sky_ink = 255 if dark_sky else 0
 
     when_utc = _to_utc(when)
     lst = local_sidereal_time(when_utc, lon)
@@ -869,8 +875,9 @@ def render_star_chart(
     )
     d.ellipse(
         [cx - sky_r - S.s(2), cy - sky_r - S.s(2), cx + sky_r + S.s(2), cy + sky_r + S.s(2)],
-        fill=0,
+        fill=sky_bg,
         outline=0,
+        width=max(2, S.s(2.5)),
     )
 
     # Degree ticks around the outer horizon bezel (every 5°, bolder every 15°/30°)
@@ -953,7 +960,7 @@ def render_star_chart(
                 pxi, pyi = round(px), round(py)
                 if 0 <= pxi < img_w and 0 <= pyi < img_h:
                     if (pxi - cx) ** 2 + (pyi - cy) ** 2 < (sky_r - 2) ** 2:
-                        pix[pxi, pyi] = 255
+                        pix[pxi, pyi] = sky_ink
 
     # ── Subtle dotted Ecliptic arc ──
     eps_rad = math.radians(23.4393)
@@ -969,9 +976,9 @@ def render_star_chart(
             pxi, pyi = round(px), round(py)
             if 0 <= pxi < img_w and 0 <= pyi < img_h:
                 if (pxi - cx) ** 2 + (pyi - cy) ** 2 < (sky_r - 2) ** 2:
-                    pix[pxi, pyi] = 255
+                    pix[pxi, pyi] = sky_ink
                     if lam_d % 10 == 0 and pxi + 1 < img_w:
-                        pix[pxi + 1, pyi] = 255
+                        pix[pxi + 1, pyi] = sky_ink
 
     # ── Project all catalog stars ──
     visible_stars: dict[str, tuple[float, float, float, float, str]] = {}
@@ -981,9 +988,9 @@ def render_star_chart(
             sx, sy = _project_sky(alt_d, az_d, cx, cy, sky_r)
             visible_stars[sid] = (sx, sy, alt_d, vmag, name)
 
-    # ── Subtle dotted constellation stick-figure polylines ──
-    dot_step = max(4.5, 5.5 * k)
-    trim_end = max(4.5, 6.0 * k)
+    # ── Crisp dashed constellation stick-figure polylines ──
+    dot_step = max(4.0, 4.8 * k)
+    trim_end = max(5.0, 6.5 * k)
     for cname, polylines in CONSTELLATIONS.items():
         for poly in polylines:
             for a_id, b_id in zip(poly, poly[1:]):
@@ -1001,28 +1008,30 @@ def render_star_chart(
                     pxi = round(ax + ux * pos)
                     pyi = round(ay + uy * pos)
                     if 0 <= pxi < img_w and 0 <= pyi < img_h:
-                        pix[pxi, pyi] = 255
+                        pix[pxi, pyi] = sky_ink
+                        if not dark_sky and pxi + 1 < img_w and pyi + 1 < img_h:
+                            pix[pxi + 1, pyi] = sky_ink
                     pos += dot_step
 
     # ── Subtle zenith crosshair at center ──
-    z_arm = max(3, S.s(4))
-    d.line([cx - z_arm, cy, cx - 1, cy], fill=255, width=1)
-    d.line([cx + 1, cy, cx + z_arm, cy], fill=255, width=1)
-    d.line([cx, cy - z_arm, cx, cy - 1], fill=255, width=1)
-    d.line([cx, cy + 1, cx, cy + z_arm], fill=255, width=1)
+    z_arm = max(4, S.s(5))
+    d.line([cx - z_arm, cy, cx - 1, cy], fill=sky_ink, width=1)
+    d.line([cx + 1, cy, cx + z_arm, cy], fill=sky_ink, width=1)
+    d.line([cx, cy - z_arm, cx, cy - 1], fill=sky_ink, width=1)
+    d.line([cx, cy + 1, cx, cy + z_arm], fill=sky_ink, width=1)
 
     # ── Draw visible stars (faintest first so bright diffraction spikes sit on top) ──
     for sid, (sx, sy, alt_d, vmag, name) in sorted(
         visible_stars.items(), key=lambda kv: kv[1][3], reverse=True
     ):
-        _draw_sky_star(d, sx, sy, vmag, k, fill=255)
+        _draw_sky_star(d, sx, sy, vmag, k, fill=sky_ink)
 
     # ── Collision-aware labels for brightest stars & prominent constellations ──
     placed_boxes: list[tuple[float, float, float, float]] = []
     # Reserve bright star discs so labels never sit on top of stars
     for sid, (sx, sy, alt_d, vmag, _) in visible_stars.items():
         if vmag <= 2.3:
-            sr = S.s(8) if vmag < 0.5 else (S.s(5) if vmag < 1.5 else S.s(3.5))
+            sr = S.s(9) if vmag < 0.5 else (S.s(5.5) if vmag < 1.5 else S.s(4))
             placed_boxes.append((sx - sr, sy - sr, sx + sr, sy + sr))
 
     def _box_free(x0: float, y0: float, x1: float, y1: float) -> bool:
@@ -1036,19 +1045,19 @@ def render_star_chart(
         return True
 
     def _draw_sky_label(x0: float, y0: float, text: str, font, lw: float, lh: float) -> None:
-        # Crisp black halo behind label so Milky Way stipples never obscure text
-        d.rectangle([x0 - 2, y0 - 1, x0 + lw + 2, y0 + lh + 1], fill=0)
-        S.text(x0, y0, text, font, fill=255, anchor="la")
+        # Crisp matching halo behind label so Milky Way stipples never obscure text
+        d.rectangle([x0 - 2, y0 - 1, x0 + lw + 2, y0 + lh + 1], fill=sky_bg)
+        S.text(x0, y0, text, font, fill=sky_ink, anchor="la")
         placed_boxes.append((x0 - 3, y0 - 2, x0 + lw + 3, y0 + lh + 2))
 
     # ── Moon glyph if above horizon ──
     moon_alt, moon_az = equatorial_to_horizontal(moon["ra_hours"], moon["dec_deg"], lat, lst)
     if moon_alt > 0.0:
         mx, my = _project_sky(moon_alt, moon_az, cx, cy, sky_r)
-        mr = max(5, S.s(8))
-        _draw_sky_moon(S.img, d, mx, my, mr, moon["phase"], lat)
+        mr = max(6, S.s(9))
+        _draw_sky_moon(S.img, d, mx, my, mr, moon["phase"], lat, dark_sky=dark_sky)
         placed_boxes.append((mx - mr - 4, my - mr - 4, mx + mr + 4, my + mr + 4))
-        f_moon = S.f("mono", 11)
+        f_moon = S.f("mono", 12)
         mw = f_moon.getlength("MOON")
         mh = f_moon.size
         for ox, oy in ((mr + 5, -mh / 2), (-mr - 5 - mw, -mh / 2), (-mw / 2, mr + 4), (-mw / 2, -mr - 4 - mh)):
@@ -1058,7 +1067,7 @@ def render_star_chart(
                 break
 
     # Label top named stars (brightest first, prioritizing iconic beacons)
-    f_star_lbl = S.f("sans", 12)
+    f_star_lbl = S.f("bold", 14)
     star_candidates = [
         (vmag, sid, sx, sy, name)
         for sid, (sx, sy, alt_d, vmag, name) in visible_stars.items()
@@ -1068,7 +1077,7 @@ def render_star_chart(
     for vmag, sid, sx, sy, name in star_candidates[:18]:
         lw = f_star_lbl.getlength(name)
         lh = f_star_lbl.size
-        pad = S.s(10) if vmag < 0.5 else S.s(7)
+        pad = S.s(11) if vmag < 0.5 else S.s(8)
         for ox, oy in (
             (pad, -lh * 0.55),
             (-pad - lw, -lh * 0.55),
@@ -1083,7 +1092,7 @@ def render_star_chart(
                 break
 
     # Label prominent visible constellations (uppercase mono)
-    f_con = S.f("mono", 10)
+    f_con = S.f("mono", 12)
     priority_cons = (
         "Crux",
         "Orion",
@@ -1132,24 +1141,27 @@ def render_star_chart(
     S.y = cy + outer_r + cardinal_pad + S.s(8)
     S.rule(2, 10)
 
-    # Compact inverted magnitude legend bar
-    leg_h = S.s(30)
-    d.rectangle([M, S.y, W - M, S.y + leg_h], fill=0)
-    f_leg = S.f("mono", 12)
+    # Compact magnitude legend bar (matching light/dark chart style)
+    leg_h = S.s(32)
+    if dark_sky:
+        d.rectangle([M, S.y, W - M, S.y + leg_h], fill=0)
+    else:
+        d.rectangle([M, S.y, W - M, S.y + leg_h], fill=255, outline=0, width=max(2, S.s(2)))
+    f_leg = S.f("mono", 13)
     ly = S.y + leg_h / 2.0
     x_cur = M + S.s(10)
-    S.text(x_cur, ly, "MAG:", f_leg, fill=255, anchor="lm")
+    S.text(x_cur, ly, "MAG:", f_leg, fill=sky_ink, anchor="lm")
     x_cur += f_leg.getlength("MAG:") + S.s(12)
     for mag_val, mag_lbl in ((-0.5, "<0"), (0.9, "1"), (1.9, "2"), (2.8, "3")):
-        _draw_sky_star(d, x_cur, ly, mag_val, k * 0.8, fill=255)
+        _draw_sky_star(d, x_cur, ly, mag_val, k * 0.85, fill=sky_ink)
         x_cur += S.s(11)
-        S.text(x_cur, ly, mag_lbl, f_leg, fill=255, anchor="lm")
+        S.text(x_cur, ly, mag_lbl, f_leg, fill=sky_ink, anchor="lm")
         x_cur += f_leg.getlength(mag_lbl) + S.s(14)
 
     # Right side of legend: visible star count
     vis_str = f"{len(visible_stars)} STARS UP"
     if x_cur + f_leg.getlength(vis_str) + S.s(10) < W - M:
-        S.text(W - M - S.s(10), ly, vis_str, f_leg, fill=255, anchor="rm")
+        S.text(W - M - S.s(10), ly, vis_str, f_leg, fill=sky_ink, anchor="rm")
     S.y += leg_h + S.s(12)
 
     # Editorial metadata rows
@@ -1498,12 +1510,12 @@ def render_sundial(
     S.ensure(plate_bot + S.s(40))
 
     # Engraved double border around dial plate (solid outer scissor cut)
-    d.rectangle([plate_x0, plate_top, plate_x1, plate_bot], outline=0, width=max(2, S.s(3)))
-    ins = S.s(6)
-    d.rectangle([plate_x0 + ins, plate_top + ins, plate_x1 - ins, plate_bot - ins], outline=0, width=1)
+    d.rectangle([plate_x0, plate_top, plate_x1, plate_bot], outline=0, width=max(3, S.s(4)))
+    ins = S.s(7)
+    d.rectangle([plate_x0 + ins, plate_top + ins, plate_x1 - ins, plate_bot - ins], outline=0, width=max(2, S.s(2)))
 
     # Decorative corner squares
-    cs = S.s(6)
+    cs = S.s(7)
     for rx, ry in (
         (plate_x0 + ins, plate_top + ins),
         (plate_x1 - ins - cs, plate_top + ins),
@@ -1512,15 +1524,15 @@ def render_sundial(
     ):
         d.rectangle([rx, ry, rx + cs, ry + cs], fill=0)
 
-    # Semicircular concentric arcs (angles in Pillow: 180=left, 270=top, 360=right)
-    for rad, lw in ((outer_ring_r, max(2, S.s(3))), (tick_ring_r, max(1, S.s(2))), (inner_hub_r, max(1, S.s(2)))):
+    # Semicircular concentric arcs (bold strokes for 203-dpi thermal clarity)
+    for rad, lw in ((outer_ring_r, max(3, S.s(4))), (tick_ring_r, max(2, S.s(3))), (inner_hub_r, max(2, S.s(2.5)))):
         d.arc([cx - rad, origin_y - rad, cx + rad, origin_y + rad], start=180, end=360, fill=0, width=lw)
-    # Subtle outer double bezel
-    r_sub = outer_ring_r - S.s(5)
-    d.arc([cx - r_sub, origin_y - r_sub, cx + r_sub, origin_y + r_sub], start=180, end=360, fill=0, width=1)
+    # Crisp outer double bezel
+    r_sub = outer_ring_r - S.s(6)
+    d.arc([cx - r_sub, origin_y - r_sub, cx + r_sub, origin_y + r_sub], start=180, end=360, fill=0, width=max(2, S.s(2)))
 
     # Baseline across 6 AM — O — 6 PM
-    d.line([cx - outer_ring_r, origin_y, cx + outer_ring_r, origin_y], fill=0, width=max(2, S.s(2.5)))
+    d.line([cx - outer_ring_r, origin_y, cx + outer_ring_r, origin_y], fill=0, width=max(3, S.s(3.5)))
 
     # Compute gnomon base length L (also drawn as mounting slot along noon line)
     max_gnomon_h = W * 0.56
@@ -1532,23 +1544,20 @@ def render_sundial(
     gnomon_h = base_len * tan_lat
 
     # Hour lines (-6..+6) and half-hour ticks (-5.5..+5.5)
-    # Screen convention: angle phi measured clockwise from UP (0=top, +90=right, -90=left).
-    # Northern Hemisphere: morning (h<0) casts shadow WEST (left, phi<0); afternoon (h>0) EAST (right, phi>0).
-    # Southern Hemisphere (facing South): morning (h<0) casts shadow WEST (right, phi>0); afternoon (h>0) EAST (left, phi<0).
     dir_sign = -1.0 if is_south else 1.0
 
-    # Half-hour ticks first (between tick_ring_r and outer_ring_r)
+    # Half-hour ticks first (bold 2px strokes between tick_ring_r and outer_ring_r)
     for half_idx in range(-11, 12, 2):
         h_off = half_idx * 0.5
         theta_deg = sundial_hour_angle(h_off, lat)
         phi = math.radians(dir_sign * theta_deg)
         ux, uy = math.sin(phi), -math.cos(phi)
         r0 = tick_ring_r
-        r1 = tick_ring_r + S.s(10)
-        d.line([cx + ux * r0, origin_y + uy * r0, cx + ux * r1, origin_y + uy * r1], fill=0, width=max(1, S.s(1.5)))
+        r1 = tick_ring_r + S.s(11)
+        d.line([cx + ux * r0, origin_y + uy * r0, cx + ux * r1, origin_y + uy * r1], fill=0, width=max(2, S.s(2)))
 
-    # Full hour lines & Roman numerals
-    f_num = S.f("serif", 17)
+    # Full hour lines & bold Roman numerals
+    f_num = S.f("bold", 20)
     for h_off in range(-6, 7):
         theta_deg = sundial_hour_angle(float(h_off), lat)
         phi = math.radians(dir_sign * theta_deg)
@@ -1556,8 +1565,8 @@ def render_sundial(
         is_noon = h_off == 0
         is_major = (h_off % 3 == 0)
         r_start = inner_hub_r
-        r_end = tick_ring_r if not is_major else tick_ring_r + S.s(5)
-        lw = max(2, S.s(2.5)) if is_major else max(1, S.s(1.6))
+        r_end = tick_ring_r if not is_major else tick_ring_r + S.s(6)
+        lw = max(3, S.s(3.5)) if is_major else max(2, S.s(2.4))
         if not is_noon:
             d.line(
                 [cx + ux * r_start, origin_y + uy * r_start, cx + ux * r_end, origin_y + uy * r_end],
@@ -1567,24 +1576,24 @@ def render_sundial(
         # Outer tick mark
         d.line(
             [cx + ux * (outer_ring_r - S.s(5)), origin_y + uy * (outer_ring_r - S.s(5)),
-             cx + ux * (outer_ring_r - S.s(10)), origin_y + uy * (outer_ring_r - S.s(10))],
+             cx + ux * (outer_ring_r - S.s(12)), origin_y + uy * (outer_ring_r - S.s(12))],
             fill=0,
             width=lw,
         )
 
-        # Roman numeral centered cleanly in chapter ring
+        # Bold Roman numeral centered cleanly in chapter ring
         hour_24 = 12 + h_off
         roman = _ROMAN_HOURS[hour_24]
         nr = (outer_ring_r - S.s(6) + tick_ring_r) * 0.5
         nx = cx + ux * nr
         ny = origin_y + uy * nr
         if abs(h_off) == 6:
-            ny -= S.s(11)
-            nx += (-S.s(3) if ux > 0 else S.s(3))
+            ny -= S.s(13)
+            nx += (-S.s(5) if ux > 0 else S.s(5))
         S.text(nx, ny, roman, f_num, fill=0, anchor="mm")
 
     # Bold gnomon mounting slot along the noon line (O -> O + base_len toward top)
-    slot_w = max(2, S.s(3))
+    slot_w = max(4, S.s(4.5))
     slot_top = origin_y - min(base_len, float(tick_ring_r))
     d.rectangle([cx - slot_w / 2, slot_top, cx + slot_w / 2, origin_y], fill=0)
 
@@ -1595,21 +1604,21 @@ def render_sundial(
         d.line(
             [cx, origin_y, cx + r_ray * math.cos(ang), origin_y + r_ray * math.sin(ang)],
             fill=0,
-            width=1,
+            width=max(2, S.s(1.6)),
         )
-    d.ellipse([cx - S.s(5), origin_y - S.s(5), cx + S.s(5), origin_y + S.s(5)], fill=0)
+    d.ellipse([cx - S.s(6), origin_y - S.s(6), cx + S.s(6), origin_y + S.s(6)], fill=0)
     d.ellipse([cx - S.s(2), origin_y - S.s(2), cx + S.s(2), origin_y + S.s(2)], fill=255)
 
     # Origin marker & AM / PM side labels below baseline
-    f_sub = S.f("mono", 12)
-    f_small = S.f("mono", 11)
+    f_sub = S.f("bold", 13)
+    f_small = S.f("bold", 12)
     left_ampm = "AFTERNOON (PM)" if is_south else "MORNING (AM)"
     right_ampm = "MORNING (AM)" if is_south else "AFTERNOON (PM)"
-    S.text(plate_x0 + S.s(18), origin_y + S.s(14), left_ampm, f_small, fill=0, anchor="la")
-    S.text(plate_x1 - S.s(18), origin_y + S.s(14), right_ampm, f_small, fill=0, anchor="ra")
-    S.text(cx, origin_y + S.s(14), "O · GNOMON FOOT", f_sub, fill=0, anchor="ma")
+    S.text(plate_x0 + S.s(16), origin_y + S.s(13), left_ampm, f_small, fill=0, anchor="la")
+    S.text(plate_x1 - S.s(16), origin_y + S.s(13), right_ampm, f_small, fill=0, anchor="ra")
+    S.text(cx, origin_y + S.s(13), "O · GNOMON FOOT", f_sub, fill=0, anchor="ma")
     sweep_txt = "SHADOW SWEEPS COUNTER-CLOCKWISE" if is_south else "SHADOW SWEEPS CLOCKWISE"
-    S.text(cx, origin_y + S.s(32), sweep_txt, _fit(S, "mono", sweep_txt, plate_w - S.s(36), 11, 9), fill=0, anchor="ma")
+    S.text(cx, origin_y + S.s(32), sweep_txt, _fit(S, "mono", sweep_txt, plate_w - S.s(36), 13, 10), fill=0, anchor="ma")
 
     # Small compass rose tucked cleanly inside upper-left corner of plate
     rose_r = S.s(19)
@@ -1652,7 +1661,7 @@ def render_sundial(
                 pix[xx, yy] = 0
 
     # Solid scissor-cut outer perimeter of gnomon + trapezoidal glue tab
-    cut_w = max(2, S.s(3))
+    cut_w = max(3, S.s(4))
     # Triangle hypotenuse A -> C, vertical back edge C -> B
     d.line([ax, ay, bx, cy_top], fill=0, width=cut_w)
     d.line([bx, cy_top, bx, by], fill=0, width=cut_w)
@@ -1662,11 +1671,11 @@ def render_sundial(
     d.line([bx - t_inset, tab_y, bx, by], fill=0, width=cut_w)
 
     # Dashed valley-fold line along base A — B
-    _draw_dashed_line(d, ax, ay, bx, by, dash=S.s(8), gap=S.s(5), fill=0, width=max(2, S.s(2)))
+    _draw_dashed_line(d, ax, ay, bx, by, dash=S.s(8), gap=S.s(5), fill=0, width=max(2, S.s(3)))
 
     # Right-angle square marker at B
     sq = min(S.s(14), max(S.s(6), int(gnomon_h * 0.25)))
-    d.rectangle([bx - sq, by - sq, bx, by], outline=0, width=max(1, S.s(1.5)))
+    d.rectangle([bx - sq, by - sq, bx, by], outline=0, width=max(2, S.s(2)))
 
     # Angle arc at vertex A showing exact |lat|
     arc_r = min(S.s(36), max(S.s(16), int(base_len * 0.22)))
@@ -1675,9 +1684,9 @@ def render_sundial(
         start=360 - gnomon_deg,
         end=360,
         fill=0,
-        width=max(1, S.s(2)),
+        width=max(2, S.s(2.5)),
     )
-    f_ang = S.f("mono", 12)
+    f_ang = S.f("bold", 15)
     if gnomon_h > S.s(38):
         ang_mid = math.radians(gnomon_deg * 0.45)
         lx = ax + (arc_r + S.s(18)) * math.cos(ang_mid)
@@ -1688,7 +1697,7 @@ def render_sundial(
 
     # White knockout label inside glue tab
     tab_lbl = "VALLEY FOLD 90° · GLUE TAB"
-    f_tab = _fit(S, "mono", tab_lbl, max(S.s(60), base_len - 2 * t_inset - S.s(12)), 12, 9)
+    f_tab = _fit(S, "bold", tab_lbl, max(S.s(60), base_len - 2 * t_inset - S.s(12)), 13, 9)
     tw = f_tab.getlength(tab_lbl)
     th = f_tab.size
     tmid_x = (ax + bx) * 0.5
@@ -1698,19 +1707,19 @@ def render_sundial(
     S.text(tmid_x, tmid_y, tab_lbl, f_tab, fill=0, anchor="mm")
 
     # Small vertex callouts
-    S.text(ax - S.s(8), ay, "O", S.f("bold", 14), fill=0, anchor="rm")
+    S.text(ax - S.s(8), ay, "O", S.f("bold", 16), fill=0, anchor="rm")
     if gnomon_h > S.s(65):
-        S.text(bx - S.s(10), cy_top + gnomon_h * 0.58, "STYLE", S.f("mono", 11), fill=0, anchor="rm")
-        S.text(bx - S.s(10), cy_top + gnomon_h * 0.58 + S.s(14), f"{abs_lat:.1f}°", S.f("mono", 11), fill=0, anchor="rm")
+        S.text(bx - S.s(10), cy_top + gnomon_h * 0.58, "STYLE", S.f("bold", 13), fill=0, anchor="rm")
+        S.text(bx - S.s(10), cy_top + gnomon_h * 0.58 + S.s(16), f"{abs_lat:.1f}°", S.f("bold", 13), fill=0, anchor="rm")
 
     # ── Concise 3-step fold instructions ──
     S.y = tab_y + S.s(16)
     S.rule(2, 10)
-    f_step_h = S.f("mono", 13)
+    f_step_h = S.f("bold", 14)
     S.spaced(M, S.y, "ASSEMBLY INSTRUCTIONS", f_step_h, track=2, anchor="l")
-    S.y += S.s(20)
+    S.y += S.s(22)
 
-    f_step = S.f("sans", 15)
+    f_step = S.f("sans", 17)
     lh = round(f_step.size * 1.28)
     steps = (
         "1. Cut out the dial plate and gnomon along solid outer lines.",

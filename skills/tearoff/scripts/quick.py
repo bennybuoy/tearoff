@@ -77,7 +77,7 @@ p.add_argument("--size", type=int, default=13); p.add_argument("--seed", type=in
 p = sub.add_parser("art"); p.add_argument("style", choices=["phyllotaxis", "flow", "contours", "ridges", "mandala", "truchet", "fern", "life", "clifford", "dejong"])
 p.add_argument("--seed", type=int); p.add_argument("--caption")
 p = sub.add_parser("sky"); p.add_argument("--lat", type=float); p.add_argument("--lon", type=float)
-p.add_argument("--place"); p.add_argument("--when")
+p.add_argument("--place"); p.add_argument("--when"); p.add_argument("--dark", action="store_true")
 p = sub.add_parser("sundial"); p.add_argument("--lat", type=float); p.add_argument("--place")
 p = sub.add_parser("cards"); p.add_argument("titles", nargs="+")
 p.add_argument("--priority", default="MEDIUM"); p.add_argument("--owner", default="")
@@ -185,7 +185,7 @@ elif a.cmd == "photo":
           "thermal_grade": not a.no_thermal_grade}]
 elif a.cmd == "sky":
     W = [{"type": "star_chart", "lat": a.lat, "lon": a.lon,
-          "place": a.place, "when": a.when}]
+          "place": a.place, "when": a.when, "dark_sky": a.dark}]
 elif a.cmd == "sundial":
     W = [{"type": "sundial", "lat": a.lat, "place": a.place}]
 elif a.cmd == "banner":

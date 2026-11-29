@@ -1234,7 +1234,10 @@ def w_star_chart(S, o, ctx):
             when = _dt.datetime.fromisoformat(str(o["when"]).replace("Z", "+00:00"))
         except ValueError:
             when = None
-    chart = _sky.render_star_chart(S.W, lat=lat, lon=lon, place=place, when=when).convert("L")
+    chart = _sky.render_star_chart(
+        S.W, lat=lat, lon=lon, place=place, when=when,
+        dark_sky=bool(o.get("dark_sky", False)),
+    ).convert("L")
     top = int(S.y)
     S.ensure(top + chart.size[1] + S.s(20))
     S.img.paste(chart, (0, top))

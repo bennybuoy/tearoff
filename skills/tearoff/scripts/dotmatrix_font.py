@@ -8,7 +8,7 @@ plus an optional 1-row descender offset for lowercase g, j, p, q, y (true
 
 from __future__ import annotations
 
-from PIL import ImageDraw
+from PIL import Image, ImageDraw
 
 # 95 printable ASCII glyphs (32..126), each a 7-tuple of 5-bit row masks.
 # Hand-tuned for crisp 1985 Epson FX-80 Draft mode legibility on 203-dpi paper.
@@ -141,15 +141,64 @@ def draw_dotmatrix_text(
     *,
     fill: int = 0,
     anchor: str = "la",
+    font=None,
 ) -> None:
-    """Render ``text`` using discrete circular/square impact pins on a 5x7 matrix.
+    """Render ``text`` using a constant-needle-size Epson FX-80 dot-matrix head.
 
-    Fits cleanly within ``target_w`` so right-aligned columns, wrapped lines, and
-    centered headlines line up identically to TrueType metrics while every glyph
-    is unmistakably constructed from individual 9-pin impact dots.
+    - Body & caption sizes (``font_size <= 26``) use the authentic 5x7 9-pin
+      bitmap font with Emphasized overlapping pins for jet-black thermal density.
+    - Larger display headlines & big stats (``font_size > 26``) sample the glyph
+      onto the *same* constant ~3.5 px physical pin lattice (simulating multi-pass
+      dot-matrix banner printing: bigger letters are built from MORE pins rather
+      than giant polka dots!).
     """
     if not text:
         return
+
+    # Multi-pass constant-pin-size rendering for large headlines & big stats
+    if font is not None and font_size > 26:
+        try:
+            bbox = font.getbbox(text, anchor="lt")
+        except Exception:
+            bbox = None
+        if bbox and (bbox[2] - bbox[0]) > 0 and (bbox[3] - bbox[1]) > 0:
+            bw = int(bbox[2] - bbox[0]) + 4
+            bh = int(bbox[3] - bbox[1]) + 4
+            mask = Image.new("L", (bw, bh), 0)
+            md = ImageDraw.Draw(mask)
+            md.text((-bbox[0] + 2, -bbox[1] + 2), text, font=font, fill=255, anchor="lt")
+            mpix = mask.load()
+
+            # Compute exact screen top-left matching Pillow's anchor
+            try:
+                abbox = font.getbbox(text, anchor=anchor)
+                ox = x + abbox[0] - 2
+                oy = y + abbox[1] - 2
+            except Exception:
+                h_anc = anchor[0] if len(anchor) >= 1 else "l"
+                v_anc = anchor[1] if len(anchor) >= 2 else "a"
+                ox = x - (bw * 0.5 if h_anc == "m" else (bw if h_anc == "r" else 0.0))
+                oy = y - (bh * 0.5 if v_anc == "m" else (bh if v_anc in ("b", "d") else 0.0))
+
+            # Constant physical printhead pin lattice (~3.4 px pitch, overlapping
+            # 1.65 px radius circular impact needles -> dark, beaded, multi-pin strokes!)
+            step = 3.4
+            rad = 1.68
+            rows = int((bh - 1) / step) + 1
+            cols = int((bw - 1) / step) + 1
+            for r in range(rows):
+                sy = int(round(r * step + step * 0.5))
+                if sy >= bh:
+                    continue
+                cy = oy + r * step + step * 0.5
+                for c in range(cols):
+                    sx = int(round(c * step + step * 0.5))
+                    if sx >= bw:
+                        continue
+                    if mpix[sx, sy] >= 115:
+                        cx = ox + c * step + step * 0.5
+                        draw.ellipse([cx - rad, cy - rad, cx + rad, cy + rad], fill=fill)
+            return
 
     n = len(text)
     # Choose pin vertical pitch from font height (~7 body rows + 1.5 leading).

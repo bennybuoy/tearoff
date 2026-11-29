@@ -145,6 +145,7 @@ def draw_text(sheet, x, y, t, font, fill=0, anchor="la") -> bool:
             target_w,
             fill=fill,
             anchor=anchor,
+            font=font,
         )
         return True
 

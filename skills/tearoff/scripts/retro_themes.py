@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import hashlib
 import math
+import os
 from PIL import Image, ImageDraw
 
 RETRO_THEMES = ("dotmatrix", "typewriter", "mac84", "teletext", "victorian")
@@ -84,13 +85,18 @@ RETRO_FONT_MAPS = {
 }
 
 
+def _dotmatrix_tractor_enabled() -> bool:
+    """Tractor-feed sprocket holes are opt-in (default off for larger text)."""
+    return os.environ.get("TEAROFF_DOTMATRIX_TRACTOR", "").strip().lower() in ("1", "true", "yes")
+
+
 def init_sheet_theme(sheet) -> None:
     """Configure initial side margins for a retro theme."""
     t = sheet.theme
     if t == "dotmatrix":
-        sheet.M = sheet.s(50)
+        sheet.M = sheet.s(50) if _dotmatrix_tractor_enabled() else sheet.s(14)
     elif t == "typewriter":
-        sheet.M = sheet.s(26)
+        sheet.M = sheet.s(22)
     elif t == "mac84":
         sheet.M = sheet.s(30)
     elif t == "teletext":
@@ -336,7 +342,7 @@ def draw_section(sheet, label: str) -> bool:
 
 
 def _finish_dotmatrix(sheet, img: Image.Image) -> Image.Image:
-    """Apply 9-pin impact texture, greenbar zebra bands, and tractor-feed holes."""
+    """Apply 9-pin impact texture, greenbar zebra bands, and optional tractor-feed holes."""
     w, h = img.size
     pad_bot = sheet.s(14)
     out = Image.new("L", (w, h + pad_bot), 255)
@@ -344,17 +350,20 @@ def _finish_dotmatrix(sheet, img: Image.Image) -> Image.Image:
     W, H = out.size
     pix = out.load()
 
-    perf_l = sheet.s(38)
-    perf_r = W - sheet.s(38)
+    tractor = _dotmatrix_tractor_enabled()
+    perf_l = sheet.s(38) if tractor else sheet.s(6)
+    perf_r = W - sheet.s(38) if tractor else W - sheet.s(6)
 
     # 1. Authentic 9-pin impact head texture inside thick ink + faint greenbar bands
     # Only punch a 1px pin-gap where neighbors are also ink so thin text never breaks!
     src = out.copy().load()
     band_h = max(24, sheet.s(44))
+    x_start = perf_l + 3 if tractor else 2
+    x_end = perf_r - 3 if tractor else W - 2
     for y in range(1, H - 1):
         in_greenbar = ((y // band_h) % 2) == 1
         row_gap = (y % 3) == 2
-        for x in range(perf_l + 3, perf_r - 3):
+        for x in range(x_start, x_end):
             if src[x, y] < 150:
                 # Inside solid ink: create 9-pin dot-matrix pin separation
                 if row_gap and src[x, y - 1] < 150 and src[x, y + 1] < 150:
@@ -362,7 +371,7 @@ def _finish_dotmatrix(sheet, img: Image.Image) -> Image.Image:
                 elif (x % 3) == 2 and src[x - 1, y] < 150 and src[x + 1, y] < 150:
                     if src[x, y - 1] < 150 and src[x, y + 1] < 150:
                         pix[x, y] = 255
-            elif in_greenbar and (y % 4) == 0 and (x % 7) == 0:
+            elif in_greenbar and (y % 4) == 0 and (x % 7) == 0 and perf_l <= x <= perf_r:
                 # Ultra-faint greenbar paper tint only in clear whitespace
                 if (
                     src[x - 1, y] >= 150
@@ -372,23 +381,23 @@ def _finish_dotmatrix(sheet, img: Image.Image) -> Image.Image:
                 ):
                     pix[x, y] = 0
 
-    # 2. Tractor-feed perforation dashes + punched sprocket holes on BOTH sides
-    d = ImageDraw.Draw(out)
-    dash, gap = sheet.s(6), sheet.s(5)
-    for y in range(0, H, dash + gap):
-        d.rectangle([perf_l, y, perf_l + 1, min(H - 1, y + dash)], fill=0)
-        d.rectangle([perf_r - 1, y, perf_r, min(H - 1, y + dash)], fill=0)
+    # 2. Optional tractor-feed perforation dashes + punched sprocket holes on BOTH sides
+    if tractor:
+        d = ImageDraw.Draw(out)
+        dash, gap = sheet.s(6), sheet.s(5)
+        for y in range(0, H, dash + gap):
+            d.rectangle([perf_l, y, perf_l + 1, min(H - 1, y + dash)], fill=0)
+            d.rectangle([perf_r - 1, y, perf_r, min(H - 1, y + dash)], fill=0)
 
-    hole_r = sheet.s(9)
-    hole_step = sheet.s(36)
-    hole_lx = perf_l // 2
-    hole_rx = W - perf_l // 2
-    for cy in range(hole_step // 2, H - hole_r, hole_step):
-        for cx in (hole_lx, hole_rx):
-            d.ellipse([cx - hole_r, cy - hole_r, cx + hole_r, cy + hole_r], fill=255, outline=0, width=2)
-            # Subtle 3D punched-paper inner rim arc at top-left
-            d.arc([cx - hole_r + 2, cy - hole_r + 2, cx + hole_r - 2, cy + hole_r - 2],
-                  start=190, end=295, fill=0, width=2)
+        hole_r = sheet.s(9)
+        hole_step = sheet.s(36)
+        hole_lx = perf_l // 2
+        hole_rx = W - perf_l // 2
+        for cy in range(hole_step // 2, H - hole_r, hole_step):
+            for cx in (hole_lx, hole_rx):
+                d.ellipse([cx - hole_r, cy - hole_r, cx + hole_r, cy + hole_r], fill=255, outline=0, width=2)
+                d.arc([cx - hole_r + 2, cy - hole_r + 2, cx + hole_r - 2, cy + hole_r - 2],
+                      start=190, end=295, fill=0, width=2)
 
     return out
 

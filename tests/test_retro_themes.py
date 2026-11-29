@@ -61,3 +61,21 @@ def test_retro_themes_produce_visibly_distinct_bitmaps():
         rendered[theme] = (img.size, img.tobytes())
     # Every single theme must produce a unique rendered bitmap
     assert len(set(rendered.values())) == len(rendered)
+
+
+def test_dotmatrix_tractor_opt_in(monkeypatch):
+    spec = {
+        "date": "2026-11-29",
+        "theme": "dotmatrix",
+        "widgets": [{"type": "title", "text": "FX-80", "sub": "FULL WIDTH"}],
+    }
+    monkeypatch.delenv("TEAROFF_DOTMATRIX_TRACTOR", raising=False)
+    s_default = briefing.Sheet(576, 200, theme="dotmatrix")
+    assert s_default.M == s_default.s(14)
+    img_default = widgets.render_spec(spec, width=576, theme="dotmatrix")[0]
+
+    monkeypatch.setenv("TEAROFF_DOTMATRIX_TRACTOR", "1")
+    s_tractor = briefing.Sheet(576, 200, theme="dotmatrix")
+    assert s_tractor.M == s_tractor.s(50)
+    img_tractor = widgets.render_spec(spec, width=576, theme="dotmatrix")[0]
+    assert img_default.tobytes() != img_tractor.tobytes()

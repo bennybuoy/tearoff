@@ -59,7 +59,8 @@ def setup(args):
     ap.add_argument("--width", type=int, help="576 for 80 mm paper, 384 for 58 mm")
     ap.add_argument("--theme",
                     choices=["editorial", "zine", "swiss", "terminal",
-                             "dotmatrix", "typewriter", "mac84", "teletext", "victorian"],
+                             "dotmatrix", "typewriter", "mac84", "teletext",
+                             "victorian", "8bit", "16bit", "32bit"],
                     help="default visual/typography theme")
     ap.add_argument("--lat", type=float)
     ap.add_argument("--lon", type=float)

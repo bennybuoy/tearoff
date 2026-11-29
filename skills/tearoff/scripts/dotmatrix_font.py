@@ -152,16 +152,18 @@ def draw_dotmatrix_text(
         return
 
     n = len(text)
-    # Choose pin vertical pitch from font height (~7 body rows + 1.5 leading)
-    py = max(2.2, font_size / 8.2)
+    # Choose pin vertical pitch from font height (~7 body rows + 1.5 leading).
+    # Keep a >=2.55 px floor so even small 14-18 pt labels print with bold 2x2
+    # impact pins instead of faint 1x1 pixels.
+    py = max(2.55, font_size / 8.0)
     # Match horizontal cell advance cleanly to the TrueType text width so columns
     # never collide or overflow the right margin
     nat_cell_w = py * 6.0
     if n > 0 and target_w > 0:
-        max_cell_w = (target_w * 1.03) / n
+        max_cell_w = (target_w * 1.08) / n
         cell_w = min(nat_cell_w, max_cell_w)
-        # Keep pin aspect ratio pleasant (not overly squished)
-        px = max(1.8, cell_w / 5.8)
+        px = max(2.25, cell_w / 5.7)
+        cell_w = max(cell_w, px * 5.4)
         if py > px * 1.45:
             py = px * 1.45
     else:
@@ -200,17 +202,8 @@ def draw_dotmatrix_text(
     if use_circle:
         dot_r = max(1.35, min_p * 0.39)
     else:
-        # Never drop down to faint 1x1 pixels for body text — keep crisp 2x2 impact dots!
-        dot_sz = 2 if min_p >= 2.1 else 1
-        if dot_sz == 2 and px < 2.55:
-            # Ensure at least ~0.6px separation horizontally
-            px = max(px, 2.55)
-            cell_w = max(cell_w, px * 5.5)
-            total_w = cell_w * n - (cell_w - px * 5.0)
-            if h_anc == "m":
-                x0 = x - total_w * 0.5
-            elif h_anc == "r":
-                x0 = x - total_w
+        # Always use solid 2x2 impact dots so small captions stay dark and legible
+        dot_sz = 2
 
     # Keep top of display letters cleanly clear of any rule directly above
     if v_anc not in ("m", "b", "d"):

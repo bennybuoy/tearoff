@@ -2021,12 +2021,16 @@ def _render_spec(spec, width, theme=None):
     def flush():
         if not parts:
             return
+        import retro_themes as _retro
+        chrome_sheet = Sheet(width, 64, theme=theme)
+        pad_top = _retro.top_chrome_pad(chrome_sheet)
         h = sum(p.size[1] for p in parts)
-        strip = Image.new("L", (width, h + 12), 255)
-        y = 6
+        strip = Image.new("L", (width, h + pad_top + 12), 255)
+        y = pad_top + 6
         for p in parts:
             strip.paste(p, (0, y))
             y += p.size[1]
+        strip = _retro.finish_theme(chrome_sheet, strip)
         jobs.append(strip.point(lambda v: 0 if v < 150 else 255).convert("1"))
         parts.clear()
 

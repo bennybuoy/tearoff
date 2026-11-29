@@ -58,6 +58,8 @@ NO_PRINTER = ("No printer configured. Run:  tearoff setup --printer <ip address>
 # Fonts are looked up by name through fontconfig, so any system with the Noto
 # families installed looks the same. Missing fonts fall back to whatever
 # fontconfig offers; set "fonts" in the config to force specific files.
+import retro_themes as _retro_themes
+
 FONT_SPECS = {
     "display": "Noto Serif Display:black",
     "displayi": "Noto Serif Display:black:italic",
@@ -68,12 +70,15 @@ FONT_SPECS = {
     "bold": "Noto Sans:bold",
     "black": "Noto Sans:black",
     "mono": "Noto Sans Mono:bold",
+    "typewriter": "iA Writer Mono S:regular",
+    "typewriter_bold": "iA Writer Mono S:bold",
 }
 THEMES = {
     "editorial": {},
     "zine": {"display": "black", "serif": "bold", "serifi": "bold", "serifbi": "black"},
     "swiss": {"display": "black", "displayi": "bold", "serif": "sans", "serifi": "sans", "serifbi": "bold"},
     "terminal": {k: "mono" for k in FONT_SPECS},
+    **_retro_themes.RETRO_FONT_MAPS,
 }
 _FONT_FILES = {}
 
@@ -135,6 +140,7 @@ class Sheet:
         self.y = 0
         self.M = self.s(14)
         self._fc = {}
+        _retro_themes.init_sheet_theme(self)
 
     @property
     def img(self):
@@ -166,6 +172,8 @@ class Sheet:
         return self._fc[key]
 
     def text(self, x, y, t, font, fill=0, anchor="la"):
+        if _retro_themes.draw_text(self, x, y, t, font, fill=fill, anchor=anchor):
+            return
         self.d.text((x, y), t, font=font, fill=fill, anchor=anchor)
 
     def spaced(self, x, y, t, font, track=3, fill=0, anchor="l"):
@@ -200,6 +208,8 @@ class Sheet:
             self.y += lh
 
     def rule(self, weight=2, gap=0, x0=None, x1=None):
+        if _retro_themes.draw_rule(self, weight=weight, gap=gap, x0=x0, x1=x1):
+            return
         x0 = self.M if x0 is None else x0
         x1 = self.W - self.M if x1 is None else x1
         w = self.s(weight)
@@ -207,6 +217,8 @@ class Sheet:
         self.y += w + self.s(gap)
 
     def section(self, label):
+        if _retro_themes.draw_section(self, label):
+            return
         self.y += self.s(26)
         f = self.f("mono", 19)
         h = self.s(32)
@@ -239,7 +251,14 @@ class Sheet:
     def finish(self):
         h = max(1, int(math.ceil(self.y)))
         self.ensure(h)
-        img = self._img.crop((0, 0, self.W, h))
+        pad_top = _retro_themes.top_chrome_pad(self)
+        crop = self._img.crop((0, 0, self.W, h))
+        if pad_top > 0:
+            img = Image.new("L", (self.W, h + pad_top), 255)
+            img.paste(crop, (0, pad_top))
+        else:
+            img = crop
+        img = _retro_themes.finish_theme(self, img)
         return img.point(lambda p: 0 if p < 150 else 255).convert("1")
 
 

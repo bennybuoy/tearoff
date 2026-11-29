@@ -57,8 +57,10 @@ def setup(args):
     ap.add_argument("--printer", help="printer IP/host or URI (tcp://, usb://, cups://, serial://, file://)")
     ap.add_argument("--port", type=int)
     ap.add_argument("--width", type=int, help="576 for 80 mm paper, 384 for 58 mm")
-    ap.add_argument("--theme", choices=["editorial", "zine", "swiss", "terminal"],
-                    help="default typography theme")
+    ap.add_argument("--theme",
+                    choices=["editorial", "zine", "swiss", "terminal",
+                             "dotmatrix", "typewriter", "mac84", "teletext", "victorian"],
+                    help="default visual/typography theme")
     ap.add_argument("--lat", type=float)
     ap.add_argument("--lon", type=float)
     ap.add_argument("--place", help="short place name for the weather heading")

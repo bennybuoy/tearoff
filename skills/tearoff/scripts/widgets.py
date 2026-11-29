@@ -19,6 +19,7 @@ import json
 import math
 import os
 import random
+import re
 import subprocess
 import tempfile
 
@@ -58,27 +59,34 @@ def _fit(S, font, text, width, start, floor=14):
 
 
 def _moon(S, cx, cy, r, p):
-    c = math.cos(2 * math.pi * p)
-    for yy in range(-r, r + 1):
-        hw = math.sqrt(r * r - yy * yy)
-        for xx in range(-r, r + 1):
-            if abs(xx) > hw:
-                continue
-            lit = (xx > hw * c) if p < 0.5 else (xx < -hw * c)
-            if not lit:
-                S.img.putpixel((int(cx) - xx, int(cy) + yy), 0)
-    S.d.ellipse([cx - r, cy - r, cx + r, cy + r], outline=0, width=S.s(3))
+    N.draw_moon(S, cx, cy, r, p)
 
 
-def _hm(t):
-    h, m = t.split(":")
-    return int(h) + int(m) / 60
+def _hm(t, default_pm=False):
+    s = t.strip().lower()
+    ampm = None
+    if s.endswith("am"):
+        ampm = "am"
+        s = s[:-2].strip()
+    elif s.endswith("pm"):
+        ampm = "pm"
+        s = s[:-2].strip()
+    h_str, m_str = s.split(":")
+    h, m = int(h_str), int(m_str)
+    if ampm == "am":
+        h = 0 if h == 12 else h
+    elif ampm == "pm":
+        h = 12 if h == 12 else (h + 12 if h < 12 else h)
+    elif default_pm and 1 <= h < 12:
+        h += 12
+    return h + m / 60
 
 
-def _clock(t):
-    h, m = t.split(":")
-    h = int(h)
-    return f"{h % 12 or 12}:{m} {'am' if h < 12 else 'pm'}"
+def _clock(t, default_pm=False):
+    total_m = round(_hm(t, default_pm=default_pm) * 60)
+    h, m = divmod(total_m, 60)
+    h %= 24
+    return f"{h % 12 or 12}:{m:02d} {'am' if h < 12 else 'pm'}"
 
 
 # ═════════════════════════════ structure ═══════════════════════════════════
@@ -403,30 +411,57 @@ def w_rules_box(S, o, ctx):
 
 
 AISLES = [
-    ("FRUIT & VEG", "apple banana avocado tomato potato onion garlic carrot lettuce "
-     "spinach salad cucumber capsicum mushroom broccoli zucchini pumpkin lemon lime "
-     "orange mandarin berries strawberr blueberr grape pear mango melon herb basil "
-     "coriander parsley ginger chilli corn celery beans peas kale cabbage "
-     "cauliflower sweet potato spring onion fruit veg"),
-    ("BAKERY", "bread roll wrap bagel croissant muffin crumpet sourdough pita "
-     "tortilla baguette bun"),
-    ("MEAT & DELI", "chicken beef mince steak lamb pork bacon ham sausage salami "
-     "fish salmon tuna steak prawn turkey chorizo deli snag"),
-    ("DAIRY & FRIDGE", "milk cheese butter yoghurt yogurt cream egg eggs feta "
-     "parmesan mozzarella haloumi margarine custard dip hummus tofu juice"),
-    ("PANTRY", "pasta rice flour sugar oil vinegar sauce stock tin tinned can "
-     "canned beans lentil chickpea cereal oats muesli honey jam vegemite peanut "
-     "spice salt pepper noodle soup coffee tea cocoa baking yeast soy tomato paste "
-     "passata coconut milk curry taco spread nut seeds"),
-    ("SNACKS & DRINKS", "chips chocolate biscuit cracker lolly lollies popcorn "
-     "muesli bar soft drink cola lemonade water mineral beer wine cordial snack "
-     "nuts ice cream cone"),
-    ("FROZEN", "frozen ice cream peas pizza nuggets fish fingers ice berries "
-     "pastry dumpling"),
-    ("HOUSEHOLD", "toilet paper tissue towel detergent dishwash dishwasher sponge "
-     "bin bag bags foil wrap baking paper cling soap shampoo conditioner "
-     "toothpaste toothbrush deodorant razor laundry bleach spray cleaner battery "
-     "batteries light bulb sunscreen nappies wipes pet dog cat litter"),
+    ("FRUIT & VEG", (
+        "apple", "banana", "avocado", "tomato", "potato", "onion", "garlic",
+        "carrot", "lettuce", "spinach", "salad", "cucumber", "capsicum",
+        "mushroom", "broccoli", "zucchini", "pumpkin", "lemon", "lime",
+        "orange", "mandarin", "berries", "strawberr", "blueberr", "grape",
+        "pear", "mango", "melon", "herb", "basil", "coriander", "parsley",
+        "ginger", "chilli", "corn", "celery", "beans", "peas", "kale",
+        "cabbage", "cauliflower", "sweet potato", "spring onion", "fruit", "veg",
+    )),
+    ("BAKERY", (
+        "bread", "roll", "wrap", "bagel", "croissant", "muffin", "crumpet",
+        "sourdough", "pita", "tortilla", "baguette", "bun",
+    )),
+    ("MEAT & DELI", (
+        "chicken", "beef", "mince", "steak", "lamb", "pork", "bacon", "ham",
+        "sausage", "salami", "fish", "salmon", "tuna", "prawn", "turkey",
+        "chorizo", "deli", "snag",
+    )),
+    ("DAIRY & FRIDGE", (
+        "milk", "cheese", "butter", "yoghurt", "yogurt", "cream", "egg", "eggs",
+        "feta", "parmesan", "mozzarella", "haloumi", "margarine", "custard",
+        "dip", "hummus", "tofu", "juice",
+    )),
+    ("PANTRY", (
+        "pasta", "rice", "flour", "sugar", "oil", "vinegar", "sauce", "stock",
+        "tin", "tinned", "can", "canned", "baked beans", "lentil", "chickpea",
+        "cereal", "oats", "muesli", "honey", "jam", "vegemite", "peanut",
+        "peanut butter", "spice", "salt", "pepper", "noodle", "soup", "coffee",
+        "tea", "cocoa", "baking", "baking powder", "baking soda", "yeast",
+        "soy", "soy sauce", "fish sauce", "oyster sauce", "tomato paste",
+        "passata", "coconut milk", "curry", "taco", "spread", "nut", "seeds",
+    )),
+    ("SNACKS & DRINKS", (
+        "chips", "chocolate", "biscuit", "cracker", "lolly", "lollies",
+        "popcorn", "muesli bar", "soft drink", "cola", "lemonade", "water",
+        "mineral water", "sparkling water", "beer", "wine", "cordial", "snack",
+        "nuts", "ice cream cone",
+    )),
+    ("FROZEN", (
+        "frozen", "ice cream", "pizza", "nuggets", "fish fingers", "ice",
+        "pastry", "dumpling",
+    )),
+    ("HOUSEHOLD", (
+        "toilet paper", "tissue", "towel", "paper towel", "detergent",
+        "dishwash", "dishwasher", "sponge", "bin bag", "bin bags", "bags",
+        "foil", "baking paper", "cling wrap", "glad wrap", "soap", "shampoo",
+        "conditioner", "toothpaste", "toothbrush", "deodorant", "razor",
+        "laundry", "bleach", "spray", "cleaner", "battery", "batteries",
+        "light bulb", "sunscreen", "nappies", "wipes", "pet", "dog",
+        "cat litter",
+    )),
 ]
 
 
@@ -435,15 +470,16 @@ def sort_into_aisles(items):
     groups = {name: [] for name, _ in AISLES}
     other = []
     for item in items:
-        low = " " + item.lower() + " "
+        norm = " ".join(re.sub(r"[-/,()]+", " ", item.lower()).split())
+        low = f" {norm} "
         best, best_len = None, 0
         for word, name in (("frozen", "FROZEN"), ("tinned", "PANTRY"),
                            ("canned", "PANTRY"), ("dried", "PANTRY")):
-            if " " + word in low:       # how it is packed beats what it is
+            if f" {word}" in low:       # how it is packed beats what it is
                 best, best_len = name, 99
-        for name, words in AISLES:
-            for kw in words.split():
-                if (" " + kw in low) and len(kw) > best_len:
+        for name, keywords in AISLES:
+            for kw in keywords:
+                if f" {kw}" in low and len(kw) > best_len:
                     best, best_len = name, len(kw)
         (groups[best] if best else other).append(item)
     out = [[name, groups[name]] for name, _ in AISLES if groups[name]]
@@ -768,14 +804,16 @@ def w_bars(S, o, ctx):
 
 
 @widget("sun_arc", "data", "The day's light as an arc: sunrise, sunset, and "
-        "an optional marked time. Times are 24-hour.",
+        "an optional marked time. Accepts 24-hour or 12-hour times.",
         {"sunrise": "06:48", "sunset": "19:21", "mark": "14:35",
          "mark_label": "bell"})
 def w_sun_arc(S, o, ctx):
     d, W, M = S.d, S.W, S.M
     x0, x1 = M + S.s(6), W - M - S.s(6)
     X = lambda h: x0 + (x1 - x0) * h / 24
-    r, s_ = _hm(o["sunrise"]), _hm(o["sunset"])
+    r, s_ = _hm(o["sunrise"]), _hm(o["sunset"], default_pm=True)
+    if s_ <= r:
+        s_ = min(24.0, r + 0.1)
     H = S.s(120)
     base = S.y + H + S.s(40)
     mins = round((s_ - r) * 60)
@@ -808,12 +846,12 @@ def w_sun_arc(S, o, ctx):
                        anchor="ma")
     S.y = base + bh + S.s(32)
     S.text(X(r), S.y, _clock(o["sunrise"]), S.f("bold", 20), anchor="la")
-    S.text(X(s_), S.y, _clock(o["sunset"]), S.f("bold", 20), anchor="ra")
+    S.text(X(s_), S.y, _clock(o["sunset"], default_pm=True), S.f("bold", 20), anchor="ra")
     S.y += S.s(26)
 
 
-@widget("moon_week", "data", "The moon for each of the next 7 nights, as "
-        "seen from the southern hemisphere.", {"start": "2026-03-13"})
+@widget("moon_week", "data", "The moon for each of the next 7 nights, "
+        "oriented for your hemisphere.", {"start": "2026-03-13"})
 def w_moon_week(S, o, ctx):
     W, M = S.W, S.M
     start = dt.date.fromisoformat(o["start"]) if o.get("start") else _date(o, ctx)
@@ -1002,11 +1040,12 @@ def w_lines(S, o, ctx):
         S.spaced(M, S.y, o["title"], S.f("mono", 18), 4)
         S.y += S.s(26)
     step = S.s(44)
-    if o.get("style") == "grid":          # 5 mm squares
-        g = 40 * S.k
+    if o.get("style") == "grid":          # 5 mm squares at 203 dpi (8 dots/mm)
+        g = 40
         rows_ = o.get("count", 5) * 2
         cols_ = int((W - 2 * M) // g)
         x0 = (W - cols_ * g) / 2
+        _canvas(S, S.y + rows_ * g + 40)
         for r in range(rows_ + 1):
             d.rectangle([x0, S.y + r * g, x0 + cols_ * g, S.y + r * g + (1 if r % 2 else 0)], fill=0)
         for c in range(cols_ + 1):
@@ -1193,6 +1232,7 @@ def w_art(S, o, ctx):
         edge[1:, :] |= q[1:, :] != q[:-1, :]
         edge[:, :-1] |= edge[:, 1:]
         img = Image.fromarray(np.where(edge, 0, 255).astype("uint8"))
+        _canvas(S, S.y + H + 20)
         S.img.paste(img, (M, int(S.y)))
         d.rectangle([M, S.y, W - M, S.y + H], outline=0, width=S.s(3))
         S.y += H
@@ -1259,20 +1299,25 @@ def w_art(S, o, ctx):
         {"data": "https://transportnsw.info", "caption": "Trip planner"})
 def w_qr(S, o, ctx):
     W = S.W
+    path = None
     try:
         with tempfile.NamedTemporaryFile(suffix=".png", delete=False) as tf:
             path = tf.name
         subprocess.run(["qrencode", "-o", path, "-s", "1", "-m", "0", "-l", "M",
-                        o["data"]], check=True, capture_output=True)
-        q = Image.open(path).convert("L")
-        os.unlink(path)
+                        "--", o["data"]], check=True, capture_output=True)
+        with Image.open(path) as raw:
+            q = raw.convert("RGBA").convert("L")
     except (OSError, subprocess.CalledProcessError):
         S.text(W / 2, S.y, "[QR needs the qrencode command]", S.f("sans", 20),
                anchor="ma")
         S.y += S.s(30)
         return
+    finally:
+        if path and os.path.exists(path):
+            os.unlink(path)
     scale = max(1, min(S.s(o.get("size", 300)) // q.size[0], 12))
     q = q.resize((q.size[0] * scale, q.size[1] * scale), Image.NEAREST)
+    _canvas(S, S.y + q.size[1] + 50)
     S.img.paste(q, (int(W / 2 - q.size[0] / 2), int(S.y)))
     S.y += q.size[1] + S.s(12)
     if o.get("caption"):
@@ -1402,11 +1447,7 @@ def w_raffle_ticket(S, o, ctx):
 # ═════════════════════════════ classroom ═══════════════════════════════════
 def _canvas(S, need):
     """Grow the drawing surface for very long widgets (banners, rulers)."""
-    if need > S.img.size[1]:
-        big = Image.new("L", (S.W, int(need) + 50), 255)
-        big.paste(S.img, (0, 0))
-        S.img = big
-        S.d = ImageDraw.Draw(big)
+    S.ensure(need)
 
 
 @widget("punnett", "class", "Punnett square from two parent genotypes: 'Aa' x "
@@ -1874,7 +1915,7 @@ def w_banner(S, o, ctx):
 def w_ruler(S, o, ctx):
     W, M = S.W, S.M
     mm = o.get("length_mm", 150)
-    ppm = 8 * S.k                      # 203 dpi is 8 dots per millimetre
+    ppm = 8                            # 203 dpi is 8 dots per millimetre
     _canvas(S, S.y + mm * ppm + 200)
     d = S.d
     top = S.y + S.s(20)
@@ -1896,7 +1937,7 @@ def w_ruler(S, o, ctx):
         "different patterns.", {"length_mm": 110, "seed": 1})
 def w_paper_chain(S, o, ctx):
     W, M = S.W, S.M
-    H = int(o.get("length_mm", 180) * 8 * S.k)
+    H = int(o.get("length_mm", 180) * 8)
     _canvas(S, S.y + H + 100)
     d = S.d
     rnd = random.Random(o.get("seed"))
@@ -1984,9 +2025,7 @@ def _render_spec(spec, width):
         if kind not in WIDGETS:
             raise SystemExit(f"widget {i + 1}: unknown type {kind!r}. "
                              f"Run widgets.py --list for the names.")
-        S = Sheet(width)
-        S.img = Image.new("L", (width, 5000), 255)
-        S.d = ImageDraw.Draw(S.img)
+        S = Sheet(width, 5000)
         S.y = 0 if kind in FULL_BLEED else S.s(4)
         try:
             WIDGETS[kind]["fn"](S, o, ctx)
@@ -1994,7 +2033,9 @@ def _render_spec(spec, width):
             raise SystemExit(f"widget {i + 1} ({kind}): missing key {exc}. "
                              f"Compare with: widgets.py --doc")
         S.y = int(S.y) + S.s(o.get("gap", 20))
-        parts.append(S.img.crop((0, 0, width, max(1, S.y))))
+        h = max(1, int(math.ceil(S.y)))
+        S.ensure(h)
+        parts.append(S.img.crop((0, 0, width, h)))
     flush()
     return jobs
 

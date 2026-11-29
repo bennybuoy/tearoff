@@ -19,6 +19,7 @@ Add --print to print; without it use --preview-dir DIR or --out FILE to look fir
 """
 import json
 import os
+import subprocess
 import sys
 
 LIB = os.path.dirname(os.path.realpath(__file__))
@@ -68,6 +69,8 @@ def main():
         return
     cmd, rest = sys.argv[1], sys.argv[2:]
     if cmd == "setup":
+        if os.environ.get("TEAROFF_UNATTENDED"):
+            sys.exit("REFUSED: tearoff setup cannot run in unattended mode.")
         setup(rest)
     elif cmd == "status":
         sys.path.insert(0, LIB)
@@ -83,9 +86,13 @@ def main():
             {"type": "callout", "label": "EDGE TO EDGE", "text": "|<- left        right ->|"},
             {"type": "ruler", "length_mm": 50},
             {"type": "signoff", "text": "Ready when you are.", "stamp": "TEAROFF"}]}
-        with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False) as tf:
-            json.dump(spec, tf)
-        run("widgets.py", ["--spec", tf.name] + (rest or ["--print"]))
+        with tempfile.TemporaryDirectory() as tmp:
+            spec_path = os.path.join(tmp, "test.json")
+            with open(spec_path, "w", encoding="utf-8") as tf:
+                json.dump(spec, tf)
+            res = subprocess.run([sys.executable, os.path.join(LIB, "widgets.py"),
+                                  "--spec", spec_path] + (rest or ["--print"]))
+        sys.exit(res.returncode)
     elif cmd == "widgets":
         run("widgets.py", ["--doc"] if "--doc" in rest else ["--list"])
     elif cmd == "sampler":

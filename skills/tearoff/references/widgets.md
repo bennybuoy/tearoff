@@ -242,7 +242,7 @@ Simple bar chart: one bar per label, value printed on top. Up to 8 bars.
 
 ### `sun_arc`
 
-The day's light as an arc: sunrise, sunset, and an optional marked time. Times are 24-hour.
+The day's light as an arc: sunrise, sunset, and an optional marked time. Accepts 24-hour or 12-hour times.
 
 ```json
 {"type": "sun_arc", "sunrise": "06:48", "sunset": "19:21", "mark": "14:35", "mark_label": "bell"}
@@ -250,7 +250,7 @@ The day's light as an arc: sunrise, sunset, and an optional marked time. Times a
 
 ### `moon_week`
 
-The moon for each of the next 7 nights, as seen from the southern hemisphere.
+The moon for each of the next 7 nights, oriented for your hemisphere.
 
 ```json
 {"type": "moon_week", "start": "2026-03-13"}

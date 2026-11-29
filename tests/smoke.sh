@@ -3,6 +3,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 OUT="$(mktemp -d)"
+trap 'rm -rf "$OUT"' EXIT
 T=bin/tearoff
 for f in skills/tearoff/examples/newspaper-*.json; do $T newspaper --edition "$f" --out "$OUT/$(basename "$f" .json).png"; done
 for f in skills/tearoff/examples/gig-*.json; do $T gig --edition "$f" --split --out "$OUT/$(basename "$f" .json).png"; done

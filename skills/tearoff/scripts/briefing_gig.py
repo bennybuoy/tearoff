@@ -7,12 +7,9 @@
 --split prints the pocket card as its own job so the cutter separates it.
 All content comes from the edition JSON (see examples/gig-*.json).
 """
-import argparse
 import math
 
-from PIL import Image, ImageDraw
-
-from briefing import Sheet, cli, load_edition, moon_phase, run
+from briefing import Sheet, cli, draw_moon, load_edition, moon_phase, run
 
 E = {}   # filled from the edition JSON in main
 
@@ -166,19 +163,8 @@ def icon(S, kind, cx, cy, r):
             for dx in (-0.45, 0, 0.45):
                 d.line([cx + dx * r + r * 0.1, cy + r * 0.55,
                         cx + dx * r - r * 0.1, cy + r], fill=0, width=w)
-    elif kind == "moon":      # real phase for the date, as seen from the south
-        rr = int(r * 0.7)
-        p = moon_phase(E["date"])[0]
-        c = math.cos(2 * math.pi * p)
-        for yy in range(-rr, rr + 1):
-            hw = math.sqrt(rr * rr - yy * yy)
-            for xx in range(-rr, rr + 1):
-                if abs(xx) > hw:
-                    continue
-                lit = (xx > hw * c) if p < 0.5 else (xx < -hw * c)
-                if not lit:
-                    S.img.putpixel((int(cx) - xx, int(cy) + yy), 0)
-        d.ellipse([cx - rr, cy - rr, cx + rr, cy + rr], outline=0, width=w)
+    elif kind == "moon":      # real phase for the date, oriented by latitude
+        draw_moon(S, cx, cy, int(r * 0.7), moon_phase(E["date"])[0], outline_width=w)
 
 
 def sky(S):
@@ -406,9 +392,7 @@ def body():
 
 
 def render(width, parts):
-    S = Sheet(width)
-    S.img = Image.new("L", (width, 12000), 255)
-    S.d = ImageDraw.Draw(S.img)
+    S = Sheet(width, 12000)
     for part in parts:
         part(S)
     return S.finish()

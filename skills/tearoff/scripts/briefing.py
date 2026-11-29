@@ -88,15 +88,68 @@ def font_file(name):
     return _FONT_FILES[name]
 
 
+class _DrawProxy:
+    """ImageDraw proxy that grows its owning Sheet before drawing past its bottom."""
+
+    __slots__ = ("_sheet",)
+
+    def __init__(self, sheet):
+        self._sheet = sheet
+
+    def __getattr__(self, name):
+        sheet = self._sheet
+
+        def call(*args, **kwargs):
+            need = sheet.y
+            xy = args[0] if args else kwargs.get("xy")
+            if isinstance(xy, (list, tuple)) and xy:
+                first = xy[0]
+                if isinstance(first, (tuple, list)):
+                    for pt in xy:
+                        if pt[1] > need:
+                            need = pt[1]
+                elif isinstance(first, (int, float)):
+                    for val in xy[1::2]:
+                        if val > need:
+                            need = val
+            font = kwargs.get("font")
+            margin = max(120, getattr(font, "size", 0) * 3) if font is not None else 120
+            if need + margin > sheet._img.size[1]:
+                sheet.ensure(need + margin)
+            return getattr(sheet._d, name)(*args, **kwargs)
+
+        return call
+
+
 class Sheet:
-    def __init__(self, width):
+    def __init__(self, width, height=6000):
         self.W = width
         self.k = width / 576
-        self.img = Image.new("L", (width, 6000), 255)
-        self.d = ImageDraw.Draw(self.img)
+        self._img = Image.new("L", (width, height), 255)
+        self._d = ImageDraw.Draw(self._img)
+        self.d = _DrawProxy(self)
         self.y = 0
         self.M = self.s(14)
         self._fc = {}
+
+    @property
+    def img(self):
+        return self._img
+
+    @img.setter
+    def img(self, value):
+        self._img = value
+        self._d = ImageDraw.Draw(value)
+
+    def ensure(self, need):
+        """Grow the canvas vertically (filled white) so y up to need fits."""
+        need = int(math.ceil(need))
+        if need > self._img.size[1]:
+            new_h = max(need + 500, self._img.size[1] * 2)
+            big = Image.new("L", (self.W, new_h), 255)
+            big.paste(self._img, (0, 0))
+            self._img = big
+            self._d = ImageDraw.Draw(big)
 
     def s(self, n):
         return max(1, round(n * self.k))
@@ -163,21 +216,25 @@ class Sheet:
 
     def stipple(self, box, step=2):
         x0, y0, x1, y1 = [int(v) for v in box]
+        self.ensure(y1 + 1)
         for yy in range(y0, y1 + 1):
             for xx in range(x0, x1 + 1):
                 if ((xx // step) + (yy // step)) % 2 == 0:
-                    self.img.putpixel((xx, yy), 0)
+                    self._img.putpixel((xx, yy), 0)
 
     def hatch(self, box, gap=7, weight=2):
         x0, y0, x1, y1 = [int(v) for v in box]
+        self.ensure(y1 + 1)
         g = self.s(gap)
         for yy in range(y0, y1 + 1):
             for xx in range(x0, x1 + 1):
                 if (xx + yy) % g < weight:
-                    self.img.putpixel((xx, yy), 0)
+                    self._img.putpixel((xx, yy), 0)
 
     def finish(self):
-        img = self.img.crop((0, 0, self.W, self.y))
+        h = max(1, int(math.ceil(self.y)))
+        self.ensure(h)
+        img = self._img.crop((0, 0, self.W, h))
         return img.point(lambda p: 0 if p < 150 else 255).convert("1")
 
 
@@ -188,12 +245,43 @@ def mins(hhmm):
 
 def moon_phase(date):
     ref = dt.datetime(2000, 1, 6, 18, 14, tzinfo=dt.timezone.utc)
-    now = dt.datetime(date.year, date.month, date.day, 9, 0,
-                      tzinfo=dt.timezone.utc)  # ~8 pm Sydney
+    now = dt.datetime(date.year, date.month, date.day, 12, 0,
+                      tzinfo=dt.timezone.utc)
     p = ((now - ref).total_seconds() / 86400 / 29.530588853) % 1
     names = ["New moon", "Waxing crescent", "First quarter", "Waxing gibbous",
              "Full moon", "Waning gibbous", "Last quarter", "Waning crescent"]
     return p, names[int((p * 8) + 0.5) % 8], (1 - math.cos(2 * math.pi * p)) / 2
+
+
+def draw_moon(S, cx, cy, r, p, outline_width=None):
+    """Draw a moon disc for phase p in [0, 1), oriented from CONFIG['lat']."""
+    r = int(r)
+    cx_i, cy_i = int(cx), int(cy)
+    S.ensure(cy_i + r + 2)
+    lat = CONFIG.get("lat")
+    sign = -1 if (lat is not None and lat < 0) else 1  # southern vs northern sky
+    c = math.cos(2 * math.pi * p)
+    for yy in range(-r, r + 1):
+        hw = math.sqrt(r * r - yy * yy)
+        for xx in range(-r, r + 1):
+            if abs(xx) > hw:
+                continue
+            bright = (xx > hw * c) if p < 0.5 else (xx < -hw * c)
+            if not bright:
+                S.img.putpixel((cx_i + sign * xx, cy_i + yy), 0)
+    S.d.ellipse([cx - r, cy - r, cx + r, cy + r], outline=0,
+                width=S.s(3) if outline_width is None else outline_width)
+
+
+def _sun_label(t, default_pm=False):
+    s = t.strip()
+    if s.lower().endswith(("am", "pm")):
+        return s
+    h_str, m_str = s.split(":")
+    h = int(h_str)
+    if h >= 12:
+        return f"{h % 12 or 12}:{m_str} pm"
+    return f"{h or 12}:{m_str} {'pm' if default_pm else 'am'}"
 
 
 # ───────────────────────────── sections ────────────────────────────────────
@@ -260,16 +348,7 @@ def weather(S, E):
     p, pname, lit = moon_phase(E["date"])
     r = S.s(38)
     cx, cy = W - M - r - S.s(2), top + r + S.s(4)
-    c = math.cos(2 * math.pi * p)
-    for yy in range(-r, r + 1):
-        hw = math.sqrt(r * r - yy * yy)
-        for xx in range(-r, r + 1):
-            if abs(xx) > hw:
-                continue
-            bright = (xx > hw * c) if p < 0.5 else (xx < -hw * c)
-            if not bright:
-                S.img.putpixel((cx - xx, cy + yy), 0)  # mirrored: southern sky
-    d.ellipse([cx - r, cy - r, cx + r, cy + r], outline=0, width=S.s(3))
+    draw_moon(S, cx, cy, r, p)
     xr = cx - r - S.s(14)
     S.spaced(xr, top + S.s(6), "MOON", fs, 3, anchor="r")
     S.text(xr, top + S.s(30), pname, S.f("bold", 22), anchor="ra")
@@ -329,8 +408,9 @@ def weather(S, E):
         S.spaced((box[0] + box[2]) / 2, by + S.s(2), lab, S.f("mono", 16), 4,
                  fill=255 if solid else 0, anchor="m")
     S.y = by + S.s(42)
-    S.text(M, S.y, f"Sun up {w['sunrise']} am", S.f("sans", 20))
-    S.text(W - M, S.y, f"down {w['sunset']} pm", S.f("sans", 20), anchor="ra")
+    S.text(M, S.y, f"Sun up {_sun_label(w['sunrise'])}", S.f("sans", 20))
+    S.text(W - M, S.y, f"down {_sun_label(w['sunset'], default_pm=True)}",
+           S.f("sans", 20), anchor="ra")
     S.y += S.s(38)
     for note in w.get("notes", []):
         S.para(note, S.f("serif", 23))
@@ -456,6 +536,7 @@ def ticket(S, E):
     for ch in label:
         td.text((cx_, (tmp.height - fs.size) / 2 - S.s(4)), ch, font=fs, fill=0)
         cx_ += fs.getlength(ch) + S.s(6)
+    S.ensure(top + H + 20)
     S.img.paste(tmp.rotate(90, expand=True),
                 (int(px + S.s(6)), int(top + band + S.s(8))))
 
@@ -610,8 +691,9 @@ def closing(S, E):
     S.rule(2, 3)
     S.rule(6, 10)
     stamp = E["date"].strftime("PRINTED FOR %a %-d %b").upper()
-    S.spaced(W / 2, S.y, stamp + "  ·  SET BY CLAUDE", S.f("mono", 15), 3,
-             anchor="m")
+    byline = E.get("stamp", "PRINTED BY AN AGENT")
+    S.spaced(W / 2, S.y, f"{stamp}  ·  {byline}" if byline else stamp,
+             S.f("mono", 15), 3, anchor="m")
     S.y += S.s(30)
 
 
@@ -649,7 +731,8 @@ DLE_EOT = bytes([0x10, 0x04])             # DLE EOT n  real-time status
 def send(img, feed=5, cut=True):
     """Send a 1-bit image as ESC/POS raster, then feed and cut."""
     w, h = img.size
-    assert w % 8 == 0
+    if w % 8 != 0:
+        raise ValueError(f"image width must be a multiple of 8 dots, got {w}")
     raw = img.point(lambda p: 255 - p).tobytes()  # 1 = black dot
     rowbytes = w // 8
     out = bytearray(ESC_INIT)
@@ -679,7 +762,7 @@ def send(img, feed=5, cut=True):
             f"PRINT FAILED: the printer stopped responding after about {pct}% "
             f"of the job ({exc}). Part of the strip may have printed. Do NOT "
             "resend. Tell the user, and ask them to check the printer (power, paper, "
-            f"network) at {PRINTER[0]}.")
+            f"network) at {PRINTER[0]}:{PRINTER[1]}.")
     return len(out)
 
 
@@ -693,9 +776,12 @@ def status():
             got = {}
             for name, n in (("printer", 1), ("error", 3), ("paper", 4)):
                 s.sendall(DLE_EOT + bytes([n]))
-                got[name] = s.recv(8)[-1]
+                data = s.recv(8)
+                if not data:
+                    raise OSError(f"empty reply to {name} status query")
+                got[name] = data[-1]
     except OSError as exc:
-        return f"PRINTER UNREACHABLE at {PRINTER[0]}:9100 ({exc})"
+        return f"PRINTER UNREACHABLE at {PRINTER[0]}:{PRINTER[1]} ({exc})"
     notes = []
     notes.append("OFFLINE" if got["printer"] & 0x08 else "online")
     notes.append("ERROR FLAGGED" if got["error"] & 0x6C else "no error")
@@ -706,6 +792,19 @@ def status():
     else:
         notes.append("paper ok")
     return "printer status: " + ", ".join(notes)
+
+
+def check_output_path(path):
+    """When TEAROFF_OUT_DIR is set (e.g. unattended runs), keep writes inside it."""
+    allowed = os.environ.get("TEAROFF_OUT_DIR")
+    if not allowed or not path:
+        return
+    root = os.path.realpath(os.path.expanduser(allowed))
+    target = os.path.realpath(os.path.expanduser(path))
+    if os.path.commonpath([target, root]) != root:
+        raise SystemExit(
+            f"REFUSED: output path {path!r} is outside TEAROFF_OUT_DIR ({allowed})."
+        )
 
 
 def save_slices(img, folder, stem, max_h=1000):
@@ -722,16 +821,27 @@ def save_slices(img, folder, stem, max_h=1000):
 
 def run(jobs, a, stem):
     """Shared CLI tail: report, save, preview, print a list of images."""
+    if a.out:
+        check_output_path(a.out)
+    if a.preview_dir:
+        check_output_path(a.preview_dir)
     for i, im in enumerate(jobs):
         tag = stem if i == 0 else f"{stem}-part{i + 1}"
         print(f"{tag}: {im.size[0]}x{im.size[1]} px "
               f"(~{im.size[1] / 8:.0f} mm of paper)")
         if a.out:
-            im.save(a.out if i == 0 else a.out.replace(".png", f"-part{i + 1}.png"))
+            if i == 0:
+                out_path = a.out
+            else:
+                root, ext = os.path.splitext(a.out)
+                out_path = f"{root}-part{i + 1}{ext or '.png'}"
+            im.save(out_path)
         if a.preview_dir:
             for path in save_slices(im, a.preview_dir, tag):
                 print("preview", path)
     if a.print:
+        if os.environ.get("TEAROFF_DRY_RUN"):
+            raise SystemExit("NOT PRINTED. Printing is disabled in dry-run mode.")
         first = status()
         if "UNREACHABLE" in first or "OFFLINE" in first or "PAPER OUT" in first:
             raise SystemExit(f"NOT PRINTED. {first}. Nothing was sent. Tell "

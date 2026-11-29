@@ -1,0 +1,32 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install system fonts and qrencode
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends fonts-noto qrencode
+          fc-cache -f
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install Python dependencies
+        run: python -m pip install --upgrade pip pillow numpy pytest
+
+      - name: Run unit tests
+        run: pytest -v
+
+      - name: Run smoke test
+        run: bash tests/smoke.sh

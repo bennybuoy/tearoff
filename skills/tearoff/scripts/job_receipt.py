@@ -119,9 +119,10 @@ def cost(per):
     for model, p in sorted(per.items(), key=lambda kv: -kv[1]["output"]):
         pr = table["models"].get(model)
         if not pr:
-            for key, val in table["models"].items():       # tolerate dated ids
+            for key, val in sorted(table["models"].items(), key=lambda kv: -len(kv[0])):
                 if model.startswith(key):
                     pr = val
+                    break
         tok = p["input"] + p["output"] + p["cache_read"] + p["w5"] + p["w1"]
         if not pr:
             unknown.append(model)

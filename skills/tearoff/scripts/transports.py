@@ -113,6 +113,32 @@ def _split_host_port(addr: str, default_port: int) -> tuple[str, int]:
 
 
 # ─────────────────────────── ESC/POS encoding ──────────────────────────────
+_REALTIME_DLE_NEXT = frozenset((0x04, 0x05, 0x14))  # DLE EOT / DLE ENQ / DLE DC4
+
+
+def _sanitize_raster_dle(raw: bytes) -> bytes:
+    """Neutralize accidental ESC/POS real-time ``DLE`` sequences inside raster data.
+
+    Thermal printer firmwares scan incoming streams out-of-band for ``DLE EOT``
+    (``10 04``), ``DLE ENQ`` (``10 05`` — clear buffer!), and ``DLE DC4``
+    (``10 14``) even inside ``GS v 0`` raster payloads. Stochastic/dithered art
+    (e.g. Barnsley fern, Atkinson photos) can emit those exact byte pairs by
+    chance, causing the printer to flush its buffer or reply mid-strip. Shifting
+    the single dot in ``0x10`` (``00010000``) by one 0.125 mm dot to ``0x08``
+    (``00001000``) is invisible at 203 dpi and prevents every real-time misfire.
+    """
+    idx = raw.find(b"\x10")
+    if idx == -1:
+        return raw
+    buf = bytearray(raw)
+    end = len(buf) - 1
+    while idx != -1 and idx < end:
+        if buf[idx + 1] in _REALTIME_DLE_NEXT:
+            buf[idx] = 0x08
+        idx = buf.find(b"\x10", idx + 1)
+    return bytes(buf)
+
+
 def encode_escpos(img, feed: int = 5, cut: bool = True) -> bytes:
     """Encode a Pillow image as ESC/POS ``GS v 0`` raster bytes + feed + optional cut.
 
@@ -124,7 +150,7 @@ def encode_escpos(img, feed: int = 5, cut: bool = True) -> bytes:
     if img.mode != "1":
         img = img.convert("L").point(lambda p: 0 if p < 150 else 255).convert("1")
 
-    raw = img.point(lambda p: 255 - p).tobytes()  # 1 bit = black dot
+    raw = _sanitize_raster_dle(img.point(lambda p: 255 - p).tobytes())  # 1 bit = black dot
     rowbytes = w // 8
     out = bytearray(ESC_INIT)
     band = 96
@@ -225,31 +251,20 @@ def query_status(target: str | None, default_port: int = 9100) -> str:
 
 
 DEFAULT_TCP_CHUNK_BYTES = 4096
-DEFAULT_TCP_PACE_THRESHOLD = 128 * 1024  # <= 128 KB (~220 mm): full unpaced speed, zero stutter
-DEFAULT_TCP_BURST_BYTES = 48 * 1024      # prime printhead buffer on long jobs so it never starves
-DEFAULT_TCP_PACE_MS = 45                 # ~91 KB/s after burst: smooth continuous feed without FIFO overflow
+DEFAULT_TCP_PACE_MS = 0  # full unpaced speed (TCP flow control; override via TEAROFF_PACE_MS if needed)
 
 
-def _resolve_pace_ms(pace_ms: int | float | None, total_bytes: int) -> tuple[float, int]:
-    """Return ``(delay_ms, burst_bytes)`` for a TCP job of ``total_bytes``.
-
-    Explicit ``pace_ms`` or ``TEAROFF_PACE_MS`` applies directly to the whole
-    stream (``0`` disables pacing). By default, normal strips up to
-    ``DEFAULT_TCP_PACE_THRESHOLD`` stream at full unpaced speed so the stepper
-    never pauses mid-raster, while long strips burst ``DEFAULT_TCP_BURST_BYTES``
-    to keep the head fed and then pace smoothly at ``DEFAULT_TCP_PACE_MS``.
-    """
+def _resolve_pace_ms(pace_ms: int | float | None) -> float:
+    """Return inter-chunk delay in ms (default ``0`` = full speed)."""
     if pace_ms is not None:
-        return max(0.0, float(pace_ms)), 0
+        return max(0.0, float(pace_ms))
     raw = os.environ.get("TEAROFF_PACE_MS")
     if raw is not None and raw.strip() != "":
         try:
-            return max(0.0, float(raw)), 0
+            return max(0.0, float(raw))
         except ValueError:
             pass
-    if total_bytes <= DEFAULT_TCP_PACE_THRESHOLD:
-        return 0.0, total_bytes
-    return float(DEFAULT_TCP_PACE_MS), DEFAULT_TCP_BURST_BYTES
+    return float(DEFAULT_TCP_PACE_MS)
 
 
 def send_bytes(
@@ -271,30 +286,26 @@ def send_bytes(
         host, port = info["host"], info["port"]
         total = len(data)
         sent = 0
-        delay_ms, burst_bytes = _resolve_pace_ms(pace_ms, total)
-        delay_s = delay_ms / 1000.0
+        delay_s = _resolve_pace_ms(pace_ms) / 1000.0
         step = max(256, int(chunk_size))
         try:
             with socket.create_connection((host, port), timeout=10) as sock:
                 sock.settimeout(90)
-                try:
-                    sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
-                except (OSError, AttributeError):
-                    pass
                 for i in range(0, total, step):
                     chunk = data[i : i + step]
                     sock.sendall(chunk)
                     sent += len(chunk)
-                    if delay_s > 0 and sent >= burst_bytes and sent < total:
+                    if delay_s > 0 and sent < total:
                         time.sleep(delay_s)
-                # Graceful half-close so the printer drains buffered raster + GS_CUT
-                # before the socket tears down.
+                # Graceful half-close + drain any unsolicited reply bytes so the
+                # kernel closes with FIN instead of RST.
                 try:
                     sock.shutdown(socket.SHUT_WR)
+                    sock.settimeout(0.05)
+                    while sock.recv(1024):
+                        pass
                 except (OSError, AttributeError):
                     pass
-                if delay_s > 0:
-                    time.sleep(min(0.25, delay_s * 4))
         except OSError as exc:
             pct = min(100, round(sent / max(1, total) * 100))
             raise TransportError(

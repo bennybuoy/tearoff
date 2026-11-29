@@ -245,21 +245,31 @@ class TestTransports:
             with pytest.raises(transports.TransportError, match="50%"):
                 transports.send_bytes(b"x" * 8192, "192.0.2.10:9100")
 
-    def test_tcp_adaptive_pacing(self, monkeypatch):
+    def test_sanitize_raster_dle_and_pace(self, monkeypatch):
+        # Accidental real-time DLE commands (DLE EOT / DLE ENQ / DLE DC4) in raster
+        # bitmaps are neutralized without altering unrelated 0x10 bytes.
+        raw = bytes([0x00, 0x10, 0x04, 0x01, 0x10, 0x05, 0x02, 0x10, 0x14, 0x01, 0x10, 0xFF])
+        cleaned = transports._sanitize_raster_dle(raw)
+        assert b"\x10\x04" not in cleaned
+        assert b"\x10\x05" not in cleaned
+        assert b"\x10\x14" not in cleaned
+        assert cleaned.endswith(b"\x10\xff")
+        assert len(cleaned) == len(raw)
+
+        # Full-image check: Barnsley fern used to emit DLE EOT/ENQ/DC4 inside GS v 0
+        import widgets
+        fern_img = widgets.render_spec({"widgets": [{"type": "art", "style": "fern", "seed": 7}]}, 576)[0]
+        escpos = transports.encode_escpos(fern_img)
+        assert b"\x10\x04" not in escpos
+        assert b"\x10\x05" not in escpos
+        assert b"\x10\x14" not in escpos
+
+        # Default TCP pace is 0 ms (full unpaced speed); explicit override works
         monkeypatch.delenv("TEAROFF_PACE_MS", raising=False)
-        # Normal strip (<= 128 KB): full unpaced speed, zero sleep
-        delay, burst = transports._resolve_pace_ms(None, 80 * 1024)
-        assert delay == 0.0
-        assert burst == 80 * 1024
-        # Marathon strip (> 128 KB): 48 KB unpaced burst then smooth 45 ms pacing
-        delay, burst = transports._resolve_pace_ms(None, 240 * 1024)
-        assert delay == float(transports.DEFAULT_TCP_PACE_MS)
-        assert burst == transports.DEFAULT_TCP_BURST_BYTES
-        # Explicit override applies verbatim
-        assert transports._resolve_pace_ms(0, 240 * 1024) == (0.0, 0)
-        assert transports._resolve_pace_ms(12, 1024) == (12.0, 0)
+        assert transports._resolve_pace_ms(None) == 0.0
+        assert transports._resolve_pace_ms(12) == 12.0
         monkeypatch.setenv("TEAROFF_PACE_MS", "25")
-        assert transports._resolve_pace_ms(None, 1024) == (25.0, 0)
+        assert transports._resolve_pace_ms(None) == 25.0
 
     def test_print_guard_dedup_force_hourly_cap_and_non_recording(self, tmp_path):
         ledger = tmp_path / "ledger.jsonl"

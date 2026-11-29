@@ -245,6 +245,22 @@ class TestTransports:
             with pytest.raises(transports.TransportError, match="50%"):
                 transports.send_bytes(b"x" * 8192, "192.0.2.10:9100")
 
+    def test_tcp_adaptive_pacing(self, monkeypatch):
+        monkeypatch.delenv("TEAROFF_PACE_MS", raising=False)
+        # Normal strip (<= 128 KB): full unpaced speed, zero sleep
+        delay, burst = transports._resolve_pace_ms(None, 80 * 1024)
+        assert delay == 0.0
+        assert burst == 80 * 1024
+        # Marathon strip (> 128 KB): 48 KB unpaced burst then smooth 45 ms pacing
+        delay, burst = transports._resolve_pace_ms(None, 240 * 1024)
+        assert delay == float(transports.DEFAULT_TCP_PACE_MS)
+        assert burst == transports.DEFAULT_TCP_BURST_BYTES
+        # Explicit override applies verbatim
+        assert transports._resolve_pace_ms(0, 240 * 1024) == (0.0, 0)
+        assert transports._resolve_pace_ms(12, 1024) == (12.0, 0)
+        monkeypatch.setenv("TEAROFF_PACE_MS", "25")
+        assert transports._resolve_pace_ms(None, 1024) == (25.0, 0)
+
     def test_print_guard_dedup_force_hourly_cap_and_non_recording(self, tmp_path):
         ledger = tmp_path / "ledger.jsonl"
         guard = transports.PrintGuard(ledger_path=ledger, max_mm_per_hour=500.0, dedup_window_s=300)

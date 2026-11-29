@@ -225,19 +225,31 @@ def query_status(target: str | None, default_port: int = 9100) -> str:
 
 
 DEFAULT_TCP_CHUNK_BYTES = 4096
-DEFAULT_TCP_PACE_MS = 200  # ~20.5 KB/s, keeps FIFO safe on 400+ mm dense raster strips over 115,200-baud bridges
+DEFAULT_TCP_PACE_THRESHOLD = 128 * 1024  # <= 128 KB (~220 mm): full unpaced speed, zero stutter
+DEFAULT_TCP_BURST_BYTES = 48 * 1024      # prime printhead buffer on long jobs so it never starves
+DEFAULT_TCP_PACE_MS = 45                 # ~91 KB/s after burst: smooth continuous feed without FIFO overflow
 
 
-def _resolve_pace_ms(pace_ms: int | float | None) -> float:
+def _resolve_pace_ms(pace_ms: int | float | None, total_bytes: int) -> tuple[float, int]:
+    """Return ``(delay_ms, burst_bytes)`` for a TCP job of ``total_bytes``.
+
+    Explicit ``pace_ms`` or ``TEAROFF_PACE_MS`` applies directly to the whole
+    stream (``0`` disables pacing). By default, normal strips up to
+    ``DEFAULT_TCP_PACE_THRESHOLD`` stream at full unpaced speed so the stepper
+    never pauses mid-raster, while long strips burst ``DEFAULT_TCP_BURST_BYTES``
+    to keep the head fed and then pace smoothly at ``DEFAULT_TCP_PACE_MS``.
+    """
     if pace_ms is not None:
-        return max(0.0, float(pace_ms))
+        return max(0.0, float(pace_ms)), 0
     raw = os.environ.get("TEAROFF_PACE_MS")
     if raw is not None and raw.strip() != "":
         try:
-            return max(0.0, float(raw))
+            return max(0.0, float(raw)), 0
         except ValueError:
             pass
-    return float(DEFAULT_TCP_PACE_MS)
+    if total_bytes <= DEFAULT_TCP_PACE_THRESHOLD:
+        return 0.0, total_bytes
+    return float(DEFAULT_TCP_PACE_MS), DEFAULT_TCP_BURST_BYTES
 
 
 def send_bytes(
@@ -259,7 +271,8 @@ def send_bytes(
         host, port = info["host"], info["port"]
         total = len(data)
         sent = 0
-        delay_s = _resolve_pace_ms(pace_ms) / 1000.0
+        delay_ms, burst_bytes = _resolve_pace_ms(pace_ms, total)
+        delay_s = delay_ms / 1000.0
         step = max(256, int(chunk_size))
         try:
             with socket.create_connection((host, port), timeout=10) as sock:
@@ -272,7 +285,7 @@ def send_bytes(
                     chunk = data[i : i + step]
                     sock.sendall(chunk)
                     sent += len(chunk)
-                    if delay_s > 0 and sent < total:
+                    if delay_s > 0 and sent >= burst_bytes and sent < total:
                         time.sleep(delay_s)
                 # Graceful half-close so the printer drains buffered raster + GS_CUT
                 # before the socket tears down.
@@ -281,7 +294,7 @@ def send_bytes(
                 except (OSError, AttributeError):
                     pass
                 if delay_s > 0:
-                    time.sleep(min(0.5, delay_s * 4))
+                    time.sleep(min(0.25, delay_s * 4))
         except OSError as exc:
             pct = min(100, round(sent / max(1, total) * 100))
             raise TransportError(

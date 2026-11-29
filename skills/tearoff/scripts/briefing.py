@@ -739,27 +739,13 @@ def send(img, feed=5, cut=True):
     target = PRINTER[0]
     if not target:
         raise SystemExit("NOT PRINTED. " + NO_PRINTER)
-    parsed = _transports.parse_printer_target(target, default_port=PRINTER[1])
-    if parsed["scheme"] == "tcp":
-        sent = 0
-        try:
-            with socket.create_connection((parsed["host"], parsed["port"]), timeout=10) as s:
-                s.settimeout(90)
-                for i in range(0, len(raw_escpos), 4096):
-                    s.sendall(raw_escpos[i:i + 4096])
-                    sent = i + 4096
-        except OSError as exc:
-            pct = min(100, round(sent / len(raw_escpos) * 100))
-            raise SystemExit(
-                f"PRINT FAILED: the printer stopped responding after about {pct}% "
-                f"of the job ({exc}). Part of the strip may have printed. Do NOT "
-                "resend. Tell the user, and ask them to check the printer (power, paper, "
-                f"network) at {parsed['host']}:{parsed['port']}.")
-        return len(raw_escpos)
+    pace_ms = CONFIG.get("pace_ms")
     try:
-        return _transports.send_bytes(raw_escpos, target, default_port=PRINTER[1])
+        return _transports.send_bytes(
+            raw_escpos, target, default_port=PRINTER[1], pace_ms=pace_ms
+        )
     except _transports.TransportError as exc:
-        raise SystemExit(f"PRINT FAILED: {exc}")
+        raise SystemExit(str(exc))
 
 
 def status():

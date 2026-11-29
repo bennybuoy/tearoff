@@ -224,7 +224,30 @@ def query_status(target: str | None, default_port: int = 9100) -> str:
     return f"PRINTER UNREACHABLE: unsupported scheme {scheme!r}"
 
 
-def send_bytes(data: bytes, target: str, default_port: int = 9100) -> int:
+DEFAULT_TCP_CHUNK_BYTES = 4096
+DEFAULT_TCP_PACE_MS = 60  # ~68 KB/s (~115 mm/s at 576 dots), avoids ESC/POS bridge FIFO overflow
+
+
+def _resolve_pace_ms(pace_ms: int | float | None) -> float:
+    if pace_ms is not None:
+        return max(0.0, float(pace_ms))
+    raw = os.environ.get("TEAROFF_PACE_MS")
+    if raw is not None and raw.strip() != "":
+        try:
+            return max(0.0, float(raw))
+        except ValueError:
+            pass
+    return float(DEFAULT_TCP_PACE_MS)
+
+
+def send_bytes(
+    data: bytes,
+    target: str,
+    default_port: int = 9100,
+    *,
+    pace_ms: int | float | None = None,
+    chunk_size: int = DEFAULT_TCP_CHUNK_BYTES,
+) -> int:
     """Send raw ESC/POS bytes to ``target`` and return total bytes written."""
     info = parse_printer_target(target, default_port=default_port)
     scheme = info["scheme"]
@@ -236,13 +259,29 @@ def send_bytes(data: bytes, target: str, default_port: int = 9100) -> int:
         host, port = info["host"], info["port"]
         total = len(data)
         sent = 0
+        delay_s = _resolve_pace_ms(pace_ms) / 1000.0
+        step = max(256, int(chunk_size))
         try:
             with socket.create_connection((host, port), timeout=10) as sock:
                 sock.settimeout(90)
-                for i in range(0, total, 4096):
-                    chunk = data[i : i + 4096]
+                try:
+                    sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+                except (OSError, AttributeError):
+                    pass
+                for i in range(0, total, step):
+                    chunk = data[i : i + step]
                     sock.sendall(chunk)
                     sent += len(chunk)
+                    if delay_s > 0 and sent < total:
+                        time.sleep(delay_s)
+                # Graceful half-close so the printer drains buffered raster + GS_CUT
+                # before the socket tears down.
+                try:
+                    sock.shutdown(socket.SHUT_WR)
+                except (OSError, AttributeError):
+                    pass
+                if delay_s > 0:
+                    time.sleep(min(0.5, delay_s * 4))
         except OSError as exc:
             pct = min(100, round(sent / max(1, total) * 100))
             raise TransportError(

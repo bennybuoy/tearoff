@@ -47,7 +47,7 @@ SPECIAL_WIDGETS = {"cut", "spacer"}
 WARN_MM = 900.0
 ERROR_MM = 2500.0
 INK_BAND_PX = 200
-INK_WARN_PCT = 65.0
+INK_WARN_PCT = 50.0
 DOTS_PER_MM = 8.0  # 203 dpi thermal head (~8 dots/mm)
 
 
